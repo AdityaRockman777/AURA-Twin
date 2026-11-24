@@ -1,5 +1,4 @@
 
-
 import numpy as np
 
 from sklearn.ensemble import (
@@ -32,12 +31,20 @@ LUX_THRESHOLD = 300.0
 
 # WATER ALERT SETTINGS
 SUDDEN_WATER_CHANGE_THRESHOLD = 1.5
+SUDDEN_WATER_DROP_THRESHOLD = 15.0
 
 LOW_WATER_CRITICAL = 20.0
 LOW_WATER_WARNING = 25.0
 
 HIGH_WATER_CRITICAL = 90.0
 HIGH_WATER_WARNING = 85.0
+
+# PREDICTIVE WATER ALERT SETTINGS
+PREDICTED_LOW_WATER_WARNING = 25.0
+PREDICTED_LOW_WATER_CRITICAL = 20.0
+
+PREDICTED_HIGH_WATER_WARNING = 80.0
+PREDICTED_HIGH_WATER_CRITICAL = 90.0
 
 
 # ==========================================================
@@ -112,12 +119,10 @@ def generate_classroom_training_data(
 
     for _ in range(samples):
 
-        # Actual occupancy used as the training label.
         actual_occupied = int(
             rng.integers(0, 2)
         )
 
-        # Simulate PIR sensor imperfections.
         if actual_occupied:
 
             pir = int(
@@ -130,7 +135,6 @@ def generate_classroom_training_data(
                 rng.random() < 0.04
             )
 
-        # Simulated ambient light reading.
         lux = rng.uniform(10, 1200)
 
         features = get_classroom_features(
@@ -198,7 +202,6 @@ def predict_classroom_occupancy(readings):
 
         try:
 
-            # Current occupied field represents simulated PIR input.
             pir = float(reading["occupied"])
             lux = float(reading["lux"])
 
@@ -215,7 +218,6 @@ def predict_classroom_occupancy(readings):
                 )
             ]])
 
-            # ML occupancy prediction.
             prediction = int(
                 CLASSROOM_MODEL.predict(features)[0]
             )
@@ -230,7 +232,6 @@ def predict_classroom_occupancy(readings):
 
             predicted_occupied = prediction == 1
 
-            # Lighting recommendation.
             recommended_lights = (
                 predicted_occupied
                 and lux < LUX_THRESHOLD
@@ -495,89 +496,218 @@ def calculate_trend_prediction(history):
 
 # ==========================================================
 # 7. WATER LEVEL ALERTS
+#
+# ACTUAL SENSOR ALERTS:
+#   Critical low: <=20%
+#   Warning low: <=25%
+#   Warning high: >=85%
+#   Critical high: >=90%
+#
+# PREDICTIVE ML ALERTS:
+#   Warning low: <=25%
+#   Critical low: <=20%
+#   Warning high: >=80%
+#   Critical high: >=90%
 # ==========================================================
 
 def calculate_water_risk(
     current_percent,
     change_per_minute,
-    history
+    history,
+    predicted_percent=None
 ):
 
     current = float(current_percent)
+
+    predicted = (
+        float(predicted_percent)
+        if predicted_percent is not None
+        else None
+    )
 
     sudden_change = 0.0
 
     if len(history) >= 2:
         sudden_change = history[-1] - history[-2]
 
-    # Sudden large drop.
-    if sudden_change <= -SUDDEN_WATER_CHANGE_THRESHOLD:
+    # ------------------------------------------------------
+    # 1. ACTUAL SENSOR: CRITICAL LOW
+    # ------------------------------------------------------
 
-        return {
-            "status": "critical",
-            "alert": True,
-            "alert_type": "sudden_drop",
-            "message": (
-                "RED ALERT: Sudden large water-level drop detected!"
-            )
-        }
-
-    # Sudden large increase.
-    if sudden_change >= SUDDEN_WATER_CHANGE_THRESHOLD:
-
-        return {
-            "status": "critical",
-            "alert": True,
-            "alert_type": "sudden_rise",
-            "message": (
-                "RED ALERT: Sudden large water-level increase detected!"
-            )
-        }
-
-    # Critical low water.
     if current <= LOW_WATER_CRITICAL:
 
         return {
             "status": "critical",
             "alert": True,
             "alert_type": "low_water",
-            "message": "CRITICAL: Water level is at or below 20%."
+            "alert_source": "actual",
+            "message": "RED ALERT: Actual water level is at or below 20%."
         }
 
-    # Critical high water.
+    # ------------------------------------------------------
+    # 2. ACTUAL SENSOR: CRITICAL HIGH
+    # ------------------------------------------------------
+
     if current >= HIGH_WATER_CRITICAL:
 
         return {
             "status": "critical",
             "alert": True,
             "alert_type": "overfill",
-            "message": "CRITICAL: Tank level has reached 90% or higher."
+            "alert_source": "actual",
+            "message": "RED ALERT: Actual water level is at or above 90%."
         }
 
-    # Approaching low-water critical level.
+    # ------------------------------------------------------
+    # 3. PREDICTED LEVEL: CRITICAL LOW
+    # ------------------------------------------------------
+
+    if (
+        predicted is not None
+        and predicted <= PREDICTED_LOW_WATER_CRITICAL
+    ):
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "predicted_low_water",
+            "alert_source": "predicted",
+            "message": (
+                f"RED ALERT: ML predicts water level may reach "
+                f"{predicted:.1f}% within 1 minute."
+            )
+        }
+
+    # ------------------------------------------------------
+    # 4. PREDICTED LEVEL: CRITICAL HIGH
+    # ------------------------------------------------------
+
+    if (
+        predicted is not None
+        and predicted >= PREDICTED_HIGH_WATER_CRITICAL
+    ):
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "predicted_overfill",
+            "alert_source": "predicted",
+            "message": (
+                f"RED ALERT: ML predicts water level may reach "
+                f"{predicted:.1f}% within 1 minute."
+            )
+        }
+
+    # ------------------------------------------------------
+    # 5. SUDDEN WATER DROP
+    # ------------------------------------------------------
+
+    if sudden_change <= -SUDDEN_WATER_DROP_THRESHOLD:
+
+        return {
+            "status": "warning",
+            "alert": True,
+            "alert_type": "sudden_drop",
+            "alert_source": "actual",
+            "message": (
+                "WARNING: Sudden large water-level drop of "
+                f"{abs(sudden_change):.1f}% in one reading."
+            )
+        }
+
+    # ------------------------------------------------------
+    # 6. SUDDEN WATER RISE
+    # ------------------------------------------------------
+
+    if sudden_change >= SUDDEN_WATER_CHANGE_THRESHOLD:
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "sudden_rise",
+            "alert_source": "actual",
+            "message": (
+                "RED ALERT: Sudden large water-level increase detected!"
+            )
+        }
+
+    # ------------------------------------------------------
+    # 7. ACTUAL SENSOR: LOW WARNING
+    # ------------------------------------------------------
+
     if current <= LOW_WATER_WARNING:
 
         return {
             "status": "warning",
             "alert": True,
             "alert_type": "low_water_warning",
-            "message": "WARNING: Water level is approaching 20%."
+            "alert_source": "actual",
+            "message": "WARNING: Actual water level is approaching 20%."
         }
 
-    # Approaching overfill.
+    # ------------------------------------------------------
+    # 8. ACTUAL SENSOR: HIGH WARNING
+    # ------------------------------------------------------
+
     if current >= HIGH_WATER_WARNING:
 
         return {
             "status": "warning",
             "alert": True,
             "alert_type": "high_water_warning",
-            "message": "WARNING: Water level is approaching overfill."
+            "alert_source": "actual",
+            "message": "WARNING: Actual water level is approaching overfill."
         }
+
+    # ------------------------------------------------------
+    # 9. PREDICTED LEVEL: LOW WARNING
+    # ------------------------------------------------------
+
+    if (
+        predicted is not None
+        and predicted <= PREDICTED_LOW_WATER_WARNING
+    ):
+
+        return {
+            "status": "warning",
+            "alert": True,
+            "alert_type": "predicted_low_water_warning",
+            "alert_source": "predicted",
+            "message": (
+                f"WARNING: ML predicts water level may fall "
+                f"to {predicted:.1f}% within 1 minute."
+            )
+        }
+
+    # ------------------------------------------------------
+    # 10. PREDICTED LEVEL: HIGH WARNING
+    # ------------------------------------------------------
+
+    if (
+        predicted is not None
+        and predicted >= PREDICTED_HIGH_WATER_WARNING
+    ):
+
+        return {
+            "status": "warning",
+            "alert": True,
+            "alert_type": "predicted_high_water_warning",
+            "alert_source": "predicted",
+            "message": (
+                f"WARNING: ML predicts water level may rise "
+                f"to {predicted:.1f}% within 1 minute."
+            )
+        }
+
+    # ------------------------------------------------------
+    # 11. NORMAL
+    # ------------------------------------------------------
 
     return {
         "status": "normal",
         "alert": False,
         "alert_type": None,
+        "alert_source": None,
         "message": "Water level is within the normal range."
     }
 
@@ -609,12 +739,13 @@ def predict_tank_level(
             "change_percent": None,
             "average_change_per_interval": None,
             "change_percent_per_minute": None,
-            "water_risk": {
-                "status": "collecting_data",
-                "alert": False,
-                "alert_type": None,
-                "message": "Collecting water-level readings."
-            },
+
+            "water_risk": calculate_water_risk(
+                current,
+                0.0,
+                history
+            ),
+
             "horizon_seconds": PREDICTION_HORIZON_SECONDS,
             "horizon_label": "1 minute ahead",
             "message": "Collecting at least 3 water-level readings."
@@ -648,7 +779,7 @@ def predict_tank_level(
         change_per_minute
     ) = calculate_trend_prediction(history)
 
-    # Check the latest actual water-level movement.
+    # Check latest actual water-level movement.
     latest_change = history[-1] - history[-2]
 
     # Falling water must not produce an increasing forecast.
@@ -701,11 +832,12 @@ def predict_tank_level(
         forecast_gap > DISPARITY_THRESHOLD
     )
 
-    # Actual water-level alerts.
+    # Check BOTH actual and predicted water levels.
     water_risk = calculate_water_risk(
         current,
         change_per_minute,
-        history
+        history,
+        predicted
     )
 
     return {
@@ -799,4 +931,3 @@ def ml_insights(
         }
 
     }
-

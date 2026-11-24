@@ -3,6 +3,7 @@ let currentState = null;
 let selectedRoom = "C1";
 let predictionChart = null;
 let activeWaterAlertKeys = new Set();
+let lastWaterRiskType = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -519,10 +520,37 @@ if ($("water-mode")) {
 
 
 // ==========================================================
+// CLASSROOM LIGHT-WASTAGE STATUS
+//
+// GREEN = occupied AND ambient light is low (lights justified)
+// RED   = lights are wastage:
+//           - no occupancy (irrespective of lux), or
+//           - occupied but lux is high
+// AMBER = waiting for data
+//
+// The decision comes from the backend recommendation
+// (recommended_lights_on), so the lux threshold is only
+// defined once, in rules_ml.py (LUX_THRESHOLD).
+// ==========================================================
+
+function getRoomDisplay(sample) {
+  const occupied = Boolean(sample.predicted_occupied);
+  const lightsJustified = Boolean(sample.recommended_lights_on);
+
+  if (lightsJustified) {
+    return { cls: "normal", label: "OCCUPIED", wasted: false };
+  }
+
+  if (!occupied) {
+    return { cls: "flagged", label: "EMPTY", wasted: true };
+  }
+
+  return { cls: "flagged", label: "HIGH LUX", wasted: true };
+}
+
+
+// ==========================================================
 // CLASSROOM OCCUPANCY CIRCLES
-// Green = Occupied
-// Red = Empty
-// Amber = Waiting
 // ==========================================================
 
 function renderAnomalyCircles(samples) {
@@ -552,12 +580,13 @@ function renderAnomalyCircles(samples) {
       `;
     }
 
-    const occupied = Boolean(sample.predicted_occupied);
-    const cls = occupied ? "normal" : "flagged";
-    const label = occupied ? "OCCUPIED" : "EMPTY";
+    const display = getRoomDisplay(sample);
+    const cls = display.cls;
+    const label = display.label;
 
     const tip =
       `${id}: ${label} · ` +
+      `${fmt(sample.lux, 0)} lux · ` +
       `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
       `Lights recommended ${sample.recommended_lights_on ? "ON" : "OFF"}`;
 
@@ -678,6 +707,7 @@ function renderML(ai) {
     samples
   );
 
+  notifyWaterRisk(prediction.water_risk);
   renderPredictionCards(prediction);
   drawPredictionChart(ai.tank_history || [], prediction);
   renderEventHistory(ai.events || [], samples);
@@ -722,16 +752,16 @@ function renderAnomalyList(rooms, flaggedRooms, samples) {
       sample.status === "waiting" ||
       sample.status === "error";
 
-    const occupied = Boolean(sample.predicted_occupied);
     const lights = Boolean(sample.recommended_lights_on);
+    const display = waiting ? null : getRoomDisplay(sample);
 
     const status = waiting
       ? "WAITING"
-      : occupied ? "OCCUPIED" : "EMPTY";
+      : display.label;
 
     const statusColor = waiting
       ? "#d5b477"
-      : occupied ? "#65b88a" : "#e16f70";
+      : display.wasted ? "#e16f70" : "#65b88a";
 
     const explanation = waiting
       ? sample.message || "Room data unavailable."
@@ -793,8 +823,33 @@ function renderAnomalyList(rooms, flaggedRooms, samples) {
 
 
 // ==========================================================
+// WATER LEVEL RED ALERT / WARNING
+//
+// RED ALERT: level at or below 20%, or at or above 90%
+// WARNING:   huge sudden drop between two readings
+//            (also: approaching 20% / 90%)
+//
+// Data comes from prediction.water_risk (rules_ml.py).
+// A toast is shown only when the alert type changes, so it
+// does not repeat on every 5-second refresh.
+// ==========================================================
+
+function notifyWaterRisk(risk) {
+  if (!risk || !risk.alert) {
+    lastWaterRiskType = null;
+    return;
+  }
+
+  if (risk.alert_type !== lastWaterRiskType) {
+    lastWaterRiskType = risk.alert_type;
+    showToast(risk.message);
+  }
+}
+
+
+// ==========================================================
 // WATER PREDICTION CARDS
-// UNCHANGED
+// Prediction display unchanged; water alert block added.
 // ==========================================================
 
 function renderPredictionCards(prediction) {
@@ -830,6 +885,20 @@ function renderPredictionCards(prediction) {
         ${prediction.message ||
           "This is an experimental model forecast based on recent tank readings."}
       </p>
+    `;
+  }
+
+  const risk = prediction.water_risk || {};
+
+  if (risk.alert) {
+    const riskClass = risk.status === "critical"
+      ? "water-alert-critical"
+      : "water-alert-warning";
+
+    html += `
+      <span class="water-alert ${riskClass}">
+        ${risk.message}
+      </span>
     `;
   }
 
@@ -999,11 +1068,11 @@ function renderEventHistory(events, samples) {
       sample.status === "waiting" ||
       sample.status === "error";
 
-    const occupied = Boolean(sample.predicted_occupied);
+    const display = waiting ? null : getRoomDisplay(sample);
 
     const status = waiting
       ? "WAITING"
-      : occupied ? "OCCUPIED" : "EMPTY";
+      : display.label;
 
     const description = waiting
       ? sample.message || "Prediction unavailable."
@@ -1021,7 +1090,7 @@ function renderEventHistory(events, samples) {
         </div>
 
         <span class="status ${
-          waiting ? "warning" : occupied ? "good" : "danger"
+          waiting ? "warning" : display.wasted ? "danger" : "good"
         }">
           ${status}
         </span>
@@ -1168,4 +1237,3 @@ async function refresh(tick = false) {
 refresh(false);
 
 setInterval(() => refresh(true), 5000);
-
