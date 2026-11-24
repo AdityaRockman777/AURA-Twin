@@ -1,796 +1,958 @@
 
 let currentState = null;
 let selectedRoom = "C1";
-
-let anomalyChart = null;
 let predictionChart = null;
+let activeWaterAlertKeys = new Set();
 
 const $ = (id) => document.getElementById(id);
 
-const fmt = (n, d = 1) => Number(n).toFixed(d);
+const fmt = (value, digits = 1) =>
+  Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "—";
 
+const pageTitles = {
+  overview: "Campus overview",
+  rooms: "Classroom monitoring",
+  water: "Water resource monitoring",
+  insights: "ML Intelligence Centre"
+};
 
-// ==========================================================
-// NAVIGATION
-// ==========================================================
-
-document.querySelectorAll(".nav").forEach(button => {
-  button.addEventListener("click", () => {
-    showPage(button.dataset.page);
-  });
-});
-
-document.querySelectorAll("[data-goto]").forEach(button => {
-  button.addEventListener("click", () => {
-    showPage(button.dataset.goto);
-  });
-});
-
-
-function showPage(page) {
-
-  document.querySelectorAll(".page").forEach(p => {
-    p.classList.remove("active");
-  });
-
-  document.querySelectorAll(".nav").forEach(n => {
-    n.classList.toggle("active", n.dataset.page === page);
-  });
-
-  const selectedPage = $("page-" + page);
-
-  if (selectedPage) {
-    selectedPage.classList.add("active");
-  }
-
-  const titles = {
-    overview: "Campus overview",
-    rooms: "Classroom monitoring",
-    water: "Water tank digital twin",
-    insights: "ML intelligence centre"
-  };
-
-  $("page-title").textContent = titles[page] || "AURA-Twin";
-
-  if (page === "rooms" && currentState) {
-    renderRoomControls(currentState.rooms);
-  }
-
-  if (page === "insights") {
-    loadInsights();
-  }
-}
-
-
-// ==========================================================
-// API CONNECTION
-// ==========================================================
-
-async function api(path, options = {}) {
-
-  const response = await fetch(path, {
-    headers: {
-      "Content-Type": "application/json"
-    },
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
     ...options
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.detail || "API request failed");
+    let message = "Request failed";
+
+    try {
+      const data = await response.json();
+      message = data.detail || message;
+    } catch {}
+
+    throw new Error(message);
   }
 
   return response.json();
 }
 
+function showToast(message) {
+  const toast = $("toast");
+  if (!toast) return;
 
-// ==========================================================
-// MAIN REFRESH
-// ==========================================================
+  toast.textContent = message;
+  toast.classList.add("show");
 
-async function refresh(tick = false) {
+  clearTimeout(showToast.timer);
 
-  try {
+  showToast.timer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 4000);
+}
 
-    currentState = tick
-      ? await api("/api/tick", { method: "POST" })
-      : await api("/api/state");
+function navigate(page) {
+  document.querySelectorAll(".page").forEach(el =>
+    el.classList.remove("active")
+  );
 
-    render(currentState);
+  document.querySelectorAll(".nav").forEach(el =>
+    el.classList.remove("active")
+  );
 
-    $("clock").textContent =
-      new Date().toLocaleTimeString();
+  const section = $(`page-${page}`);
+  if (section) section.classList.add("active");
 
-    $("updated").textContent =
-      "Updated " + new Date(currentState.timestamp).toLocaleTimeString();
+  const nav = document.querySelector(`.nav[data-page="${page}"]`);
+  if (nav) nav.classList.add("active");
 
-    // Get the latest machine-learning results.
-    try {
-      const ai = await api("/api/ai");
-      renderML(ai);
-    } catch (error) {
-      console.error("ML API error:", error);
-    }
-
-  } catch (error) {
-
-    $("updated").textContent = "Backend not connected";
-
-    console.error("Dashboard error:", error);
+  if ($("page-title")) {
+    $("page-title").textContent = pageTitles[page] || "AURA-Twin";
   }
+}
+
+document.querySelectorAll(".nav").forEach(button => {
+  button.addEventListener("click", () => navigate(button.dataset.page));
+});
+
+document.querySelectorAll("[data-goto]").forEach(button => {
+  button.addEventListener("click", () => navigate(button.dataset.goto));
+});
+
+function getTankValue(tank, keys, fallback = 0) {
+  for (const key of keys) {
+    if (tank && tank[key] !== undefined && tank[key] !== null) {
+      return Number(tank[key]);
+    }
+  }
+
+  return fallback;
 }
 
 
 // ==========================================================
-// CAMPUS OVERVIEW
+// MAIN DASHBOARD
 // ==========================================================
 
 function render(state) {
+  currentState = state;
 
-  const rooms = state.rooms;
-  const tank = state.tank;
-  const energy = state.energy;
+  const rooms = state.rooms || [];
+  const tank = state.tank || {};
+  const energy = state.energy || {};
 
-  $("occupied-count").textContent =
-    rooms.filter(room => room.occupied).length;
+  const occupied = rooms.filter(room => Boolean(room.occupied)).length;
 
-  $("water-main").textContent =
-    fmt(tank.percent, 0) + "%";
+  const percent = getTankValue(tank, ["percent", "level_percent"]);
+  const litres = getTankValue(tank, [
+    "litres",
+    "volume_litres",
+    "volume"
+  ]);
 
-  $("water-litres").textContent =
-    tank.litres.toLocaleString() + " litres estimated";
+  if ($("occupied-count")) {
+    $("occupied-count").textContent = `${occupied}/5`;
+  }
 
-  $("energy-main").textContent =
-    fmt(energy.estimated_daily_kwh, 1) + " kWh";
+  if ($("water-main")) {
+    $("water-main").textContent = `${fmt(percent, 1)}%`;
+  }
 
-  $("energy-cost").textContent =
-    "₹" + fmt(energy.estimated_daily_cost, 0) +
-    " estimated daily cost";
+  if ($("water-litres")) {
+    $("water-litres").textContent =
+      `${fmt(litres, 0)} litres estimated`;
+  }
+
+  if ($("energy-main")) {
+    $("energy-main").textContent =
+      `${fmt(energy.energy_kwh ?? energy.daily_energy_kwh, 2)} kWh`;
+  }
+
+  if ($("energy-cost")) {
+    $("energy-cost").textContent =
+      `₹${fmt(energy.estimated_cost ?? energy.daily_cost, 2)} estimated daily cost`;
+  }
+
+  if ($("clock")) {
+    $("clock").textContent = new Date().toLocaleTimeString("en-IN", {
+      hour12: false
+    });
+  }
+
+  if ($("updated")) {
+    $("updated").textContent =
+      `Updated ${new Date().toLocaleTimeString("en-IN")}`;
+  }
+
+  renderRoomOverview(rooms);
+  renderRoomControls(rooms);
+  renderWater(tank);
+  renderWaterAlerts(state.alerts || []);
+}
 
 
-  // Room overview
+// ==========================================================
+// ROOM OVERVIEW
+// ==========================================================
 
-  $("room-overview").innerHTML = rooms.map(room => `
-    <div class="room-row">
+function renderRoomOverview(rooms) {
+  const container = $("room-overview");
+  if (!container) return;
 
-      <div>
-        <span class="room-name">${room.name}</span>
+  container.innerHTML = rooms.map(room => {
+    const occupied = Boolean(room.occupied);
+    const lights = Boolean(room.lights_on);
+    const lux = Number(room.lux ?? 0);
 
-        <span class="room-sub">
-          ${room.type} · ${room.lights_on ? "Lights ON" : "Lights OFF"}
+    return `
+      <div class="room-row">
+        <div>
+          <strong>${room.name || room.id}</strong>
+          <span class="room-sub">
+            ${occupied ? "Occupied" : "Unoccupied"}
+            · ${fmt(lux, 0)} lux
+            · Lights ${lights ? "ON" : "OFF"}
+          </span>
+        </div>
+
+        <span class="status ${occupied ? "good" : "warning"}">
+          ${occupied ? "OCCUPIED" : "EMPTY"}
         </span>
       </div>
-
-      <span class="status ${room.occupied ? "occupied" : "empty"}">
-        ${room.occupied ? "Occupied" : "Empty"}
-      </span>
-
-      <span class="lux">
-        ${Math.round(room.lux)} lux
-      </span>
-
-    </div>
-  `).join("");
-
-
-  // Small tank visual
-
-  $("tank-water").style.height = tank.percent + "%";
-
-  $("tank-percent").textContent =
-    fmt(tank.percent, 0) + "%";
-
-  $("tank-litres-side").textContent =
-    tank.litres.toLocaleString() + " L";
-
-  $("tank-depth").textContent =
-    tank.depth_cm + " cm";
-
-  $("tank-distance").textContent =
-    tank.distance_cm + " cm";
-
-
-  // Tank controls
-
-  $("tank-slider").value = tank.percent;
-
-  $("slider-value").textContent =
-    fmt(tank.percent, 0) + "%";
-
-  renderWater(tank);
-
-
-  if ($("page-rooms").classList.contains("active")) {
-    renderRoomControls(rooms);
-  }
+    `;
+  }).join("");
 }
 
 
 // ==========================================================
-// LARGE WATER TANK VISUALIZATION
-// ==========================================================
-
-function renderWater(tank) {
-
-  if (!$("big-water")) return;
-
-  $("big-water").style.height =
-    tank.percent + "%";
-
-  $("water-big-percent").textContent =
-    fmt(tank.percent, 1) + "%";
-
-  $("water-big-litres").textContent =
-    tank.litres.toLocaleString() + " litres";
-
-  $("water-depth-calc").textContent =
-    tank.depth_cm + " cm";
-
-  $("water-distance-calc").textContent =
-    tank.distance_cm + " cm";
-
-  $("water-volume-calc").textContent =
-    tank.litres.toLocaleString() + " L";
-}
-
-
-// ==========================================================
-// CLASSROOM MONITORING
+// ROOM SIMULATION CONTROLS
+// Automatic lighting behaviour retained.
 // ==========================================================
 
 function renderRoomControls(rooms) {
+  const selector = $("room-selector");
+  const detail = $("room-detail");
 
-  $("room-selector").innerHTML = rooms.map(room => `
+  if (!selector || !detail || !rooms.length) return;
+
+  if (!rooms.some(room => room.id === selectedRoom)) {
+    selectedRoom = rooms[0].id;
+  }
+
+  selector.innerHTML = rooms.map(room => `
     <button
-      class="room-choice ${room.id === selectedRoom ? "selected" : ""}"
+      class="room-select-item ${room.id === selectedRoom ? "active" : ""}"
       data-room="${room.id}"
     >
-
-      <b>${room.name}</b>
-
+      <b>${room.name || room.id}</b>
       <small>
-        ${room.type} · ${room.occupied ? "Occupied" : "Unoccupied"}
+        ${room.occupied ? "Occupied" : "Unoccupied"}
+        · ${fmt(room.lux, 0)} lux
       </small>
-
     </button>
   `).join("");
 
-
-  document.querySelectorAll("[data-room]").forEach(button => {
-
+  selector.querySelectorAll("[data-room]").forEach(button => {
     button.addEventListener("click", () => {
-
       selectedRoom = button.dataset.room;
-
-      renderRoomControls(currentState.rooms);
-
+      renderRoomControls(rooms);
     });
-
   });
 
-
-  const room = rooms.find(r => r.id === selectedRoom);
-
+  const room = rooms.find(item => item.id === selectedRoom);
   if (!room) return;
 
+  const decision = getLightingDecision(
+    Boolean(room.occupied),
+    Number(room.lux)
+  );
 
-  $("room-detail").innerHTML = `
+  const currentLux = Number(room.lux ?? 0);
 
-    <div class="detail-title">${room.name}</div>
-
-    <p class="room-sub">
-      ${room.type} · Simulated ESP32 sensor node ${room.id}
-    </p>
-
-    <div class="detail-grid">
-
-      <div class="detail-stat">
-        <span>Occupancy · PIR</span>
-        <b>${room.occupied ? "YES" : "NO"}</b>
+  detail.innerHTML = `
+    <div class="panel-head">
+      <div>
+        <h3>${room.name || room.id}</h3>
+        <p>Live simulated sensor readings</p>
       </div>
 
-      <div class="detail-stat">
-        <span>Ambient light · BH1750</span>
-        <b>${Math.round(room.lux)} lux</b>
+      <span class="sensor-chip">${room.id}</span>
+    </div>
+
+    <div class="room-detail-grid">
+      <div class="room-detail-stat">
+        <span>PIR occupancy</span>
+        <b>${room.occupied ? "Occupied" : "Unoccupied"}</b>
       </div>
 
-      <div class="detail-stat">
-        <span>Lighting state</span>
+      <div class="room-detail-stat">
+        <span>BH1750 light level</span>
+        <b>${fmt(currentLux, 1)} lux</b>
+      </div>
+
+      <div class="room-detail-stat">
+        <span>Automatic lighting</span>
         <b>${room.lights_on ? "ON" : "OFF"}</b>
       </div>
 
+      <div class="room-detail-stat">
+        <span>Lighting rule</span>
+        <b>${decision.label}</b>
+      </div>
     </div>
 
-    <div class="control-row">
+    <div class="room-controls">
+      <b>Simulation controls</b>
 
-      <label for="occupancy-control">
-        Simulate movement / occupancy
-      </label>
+      <div class="control-row">
+        <label for="room-occupied">
+          Occupancy detected
+          <input
+            type="checkbox"
+            id="room-occupied"
+            ${room.occupied ? "checked" : ""}
+          >
+        </label>
+      </div>
 
-      <input
-        class="toggle"
-        id="occupancy-control"
-        type="checkbox"
-        ${room.occupied ? "checked" : ""}
-      />
+      <div class="control-row">
+        <label for="room-lux">
+          Ambient light
+          <b id="room-lux-value">${fmt(currentLux, 0)} lux</b>
+        </label>
 
+        <input
+          type="range"
+          id="room-lux"
+          min="0"
+          max="1000"
+          step="5"
+          value="${currentLux}"
+        >
+      </div>
+
+      <div id="room-preview" class="prediction-card">
+        <b>Automatic lighting preview</b>
+        <p>${decision.description}</p>
+      </div>
+
+      <button class="primary-button" id="apply-room">
+        Apply room simulation
+      </button>
     </div>
-
-
-    <div class="control-row">
-
-      <label for="lux-control">
-        Ambient light intensity
-      </label>
-
-      <input
-        id="lux-control"
-        type="range"
-        min="0"
-        max="1000"
-        value="${room.lux}"
-      />
-
-      <b id="lux-value">${Math.round(room.lux)} lux</b>
-
-    </div>
-
-
-    <div class="control-row">
-
-      <label for="light-control">
-        Virtual room lights
-      </label>
-
-      <input
-        class="toggle"
-        id="light-control"
-        type="checkbox"
-        ${room.lights_on ? "checked" : ""}
-      />
-
-    </div>
-
-
-    <button class="primary-button" id="save-room">
-      Apply room simulation
-    </button>
-
-    <div class="fine-print">
-      Configured lighting load: ${room.load_w} W.
-      Sensor readings are used as inputs for ML analysis.
-    </div>
-
   `;
 
+  const occupiedInput = $("room-occupied");
+  const luxInput = $("room-lux");
 
-  $("lux-control").addEventListener("input", event => {
+  function updatePreview() {
+    const nextOccupied = occupiedInput.checked;
+    const nextLux = Number(luxInput.value);
 
-    $("lux-value").textContent =
-      event.target.value + " lux";
+    const nextDecision = getLightingDecision(nextOccupied, nextLux);
 
-  });
+    $("room-lux-value").textContent = `${nextLux} lux`;
 
+    $("room-preview").innerHTML = `
+      <b>Automatic lighting preview:
+        ${nextDecision.lightsOn ? "ON" : "OFF"}
+      </b>
+      <p>${nextDecision.description}</p>
+    `;
+  }
 
-  $("save-room").addEventListener("click", async () => {
+  occupiedInput.addEventListener("change", updatePreview);
+  luxInput.addEventListener("input", updatePreview);
 
+  $("apply-room").addEventListener("click", async () => {
     try {
-
-      await api("/api/rooms/" + room.id, {
+      await api(`/api/rooms/${room.id}`, {
         method: "POST",
-
         body: JSON.stringify({
-          occupied: $("occupancy-control").checked,
-          lux: Number($("lux-control").value),
-          lights_on: $("light-control").checked
+          occupied: occupiedInput.checked,
+          lux: Number(luxInput.value)
         })
       });
 
+      showToast(`${room.name || room.id} simulation updated.`);
       await refresh(false);
-
-      showToast("Room simulation updated");
-
     } catch (error) {
-
-      alert(error.message);
-
+      showToast(error.message);
     }
-
   });
+}
 
+function getLightingDecision(occupied, lux) {
+  if (!occupied) {
+    return {
+      lightsOn: false,
+      label: "Unoccupied",
+      description:
+        "No occupancy detected. Lights remain OFF to avoid unnecessary energy use."
+    };
+  }
+
+  if (lux < 300) {
+    return {
+      lightsOn: true,
+      label: "Low light",
+      description:
+        "The room is occupied and ambient light is below 300 lux. Lights automatically turn ON."
+    };
+  }
+
+  return {
+    lightsOn: false,
+    label: "Sufficient light",
+    description:
+      "The room is occupied, but ambient light is at least 300 lux. Lights remain OFF."
+  };
 }
 
 
 // ==========================================================
-// WATER TANK CONTROLS
+// WATER MONITORING
+// UNCHANGED
 // ==========================================================
 
-$("tank-slider").addEventListener("input", event => {
+function renderWater(tank) {
+  const percent = Math.max(
+    0,
+    Math.min(
+      100,
+      getTankValue(tank, ["percent", "level_percent"])
+    )
+  );
 
-  $("slider-value").textContent =
-    event.target.value + "%";
+  const litres = getTankValue(tank, [
+    "litres",
+    "volume_litres",
+    "volume"
+  ]);
 
-});
+  const depth = getTankValue(tank, [
+    "depth_cm",
+    "water_depth_cm"
+  ]);
 
+  const distance = getTankValue(tank, [
+    "distance_cm",
+    "sensor_distance_cm"
+  ]);
 
-$("apply-tank").addEventListener("click", async () => {
+  ["tank-water", "big-water"].forEach(id => {
+    if ($(id)) {
+      $(id).style.height = `${percent}%`;
+    }
+  });
 
-  try {
-
-    await api("/api/tank", {
-      method: "POST",
-
-      body: JSON.stringify({
-        percent: Number($("tank-slider").value)
-      })
-    });
-
-    await refresh(false);
-
-    showToast("Tank level updated");
-
-  } catch (error) {
-
-    alert(error.message);
-
+  if ($("tank-percent")) {
+    $("tank-percent").textContent = `${fmt(percent, 1)}%`;
   }
 
-});
+  if ($("water-big-percent")) {
+    $("water-big-percent").textContent = `${fmt(percent, 1)}%`;
+  }
+
+  if ($("water-big-litres")) {
+    $("water-big-litres").textContent = `${fmt(litres, 0)} litres`;
+  }
+
+  if ($("tank-litres-side")) {
+    $("tank-litres-side").textContent = `${fmt(litres, 0)} L`;
+  }
+
+  if ($("tank-depth")) {
+    $("tank-depth").textContent = `${fmt(depth, 1)} cm`;
+  }
+
+  if ($("tank-distance")) {
+    $("tank-distance").textContent = `${fmt(distance, 1)} cm`;
+  }
+
+  if ($("water-depth-calc")) {
+    $("water-depth-calc").textContent = `${fmt(depth, 1)} cm`;
+  }
+
+  if ($("water-distance-calc")) {
+    $("water-distance-calc").textContent = `${fmt(distance, 1)} cm`;
+  }
+
+  if ($("water-volume-calc")) {
+    $("water-volume-calc").textContent = `${fmt(litres, 0)} L`;
+  }
+
+  if ($("tank-slider") && document.activeElement !== $("tank-slider")) {
+    $("tank-slider").value = percent;
+
+    if ($("slider-value")) {
+      $("slider-value").textContent = `${fmt(percent, 0)}%`;
+    }
+  }
+}
+
+function renderWaterAlerts(alerts = []) {
+  const currentKeys = new Set();
+
+  alerts.forEach(alert => {
+    const key =
+      `${alert.type || alert.level || "alert"}:${alert.message || alert.change || ""}`;
+
+    currentKeys.add(key);
+
+    if (!activeWaterAlertKeys.has(key)) {
+      const message =
+        alert.message ||
+        alert.description ||
+        "A water-level alert has been detected.";
+
+      showToast(message);
+    }
+  });
+
+  activeWaterAlertKeys = currentKeys;
+}
+
+if ($("tank-slider")) {
+  $("tank-slider").addEventListener("input", event => {
+    if ($("slider-value")) {
+      $("slider-value").textContent = `${event.target.value}%`;
+    }
+  });
+}
+
+if ($("apply-tank")) {
+  $("apply-tank").addEventListener("click", async () => {
+    try {
+      const percent = Number($("tank-slider").value);
+
+      await api("/api/tank", {
+        method: "POST",
+        body: JSON.stringify({ percent })
+      });
+
+      showToast("Simulated tank level updated.");
+      await refresh(false);
+    } catch (error) {
+      showToast(error.message);
+    }
+  });
+}
+
+if ($("water-mode")) {
+  $("water-mode").addEventListener("change", async event => {
+    try {
+      await api("/api/water-mode", {
+        method: "POST",
+        body: JSON.stringify({ mode: event.target.value })
+      });
+
+      showToast(
+        `Water simulation mode: ${event.target.selectedOptions[0].text}`
+      );
+
+      await refresh(false);
+    } catch (error) {
+      showToast(error.message);
+    }
+  });
+}
 
 
 // ==========================================================
-// MACHINE LEARNING RESULTS
+// CLASSROOM OCCUPANCY CIRCLES
+// Green = Occupied
+// Red = Empty
+// Amber = Waiting
+// ==========================================================
+
+function renderAnomalyCircles(samples) {
+  const box = $("anomaly-circles");
+  if (!box) return;
+
+  const roomIds = ["C1", "C2", "C3", "L1", "L2"];
+  const results = Array.isArray(samples) ? samples : [];
+
+  box.innerHTML = roomIds.map(id => {
+    const sample = results.find(item =>
+      (item.room || item.room_id) === id
+    );
+
+    if (
+      !sample ||
+      sample.status === "waiting" ||
+      sample.status === "error"
+    ) {
+      return `
+        <div class="circle-item">
+          <div class="anomaly-circle waiting">
+            <span>${id}</span>
+          </div>
+          <small class="waiting">WAITING</small>
+        </div>
+      `;
+    }
+
+    const occupied = Boolean(sample.predicted_occupied);
+    const cls = occupied ? "normal" : "flagged";
+    const label = occupied ? "OCCUPIED" : "EMPTY";
+
+    const tip =
+      `${id}: ${label} · ` +
+      `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
+      `Lights recommended ${sample.recommended_lights_on ? "ON" : "OFF"}`;
+
+    return `
+      <div class="circle-item">
+        <div class="anomaly-circle ${cls}" title="${tip}">
+          <span>${id}</span>
+        </div>
+        <small class="${cls}">${label}</small>
+      </div>
+    `;
+  }).join("");
+}
+
+
+// ==========================================================
+// ML INTELLIGENCE CENTRE
+// Classroom occupancy ML + water prediction
 // ==========================================================
 
 function renderML(ai) {
-
-  const anomaly = ai.anomaly;
-  const prediction = ai.tank_prediction;
-
-
-  // Isolation Forest summary
-
-  $("alert-count").textContent =
-    anomaly.anomaly_count ?? 0;
-
-  $("alert-chip").textContent =
-    anomaly.status === "flagged"
-      ? "Unusual patterns detected"
-      : anomaly.status === "normal"
-        ? "No anomalies detected"
-        : "Collecting readings";
-
-
-  $("overview-anomaly").innerHTML = `
-    <div class="ai-symbol">⌁</div>
-
-    <b>Isolation Forest</b>
-
-    <p>${anomaly.message}</p>
-  `;
-
-
-  $("anomaly-status").textContent =
-    anomaly.status === "flagged"
-      ? "Anomaly detected"
-      : anomaly.status === "normal"
-        ? "Normal patterns"
-        : "Collecting";
-
-
-  $("anomaly-summary").textContent =
-    `${anomaly.anomaly_count ?? 0} unusual / ${anomaly.normal_count ?? 0} normal readings`;
-
-
-  $("anomaly-card").innerHTML = `
-    <div class="ai-symbol">⌁</div>
-
-    <b>
-      ${anomaly.status === "flagged"
-        ? "Unusual sensor patterns detected"
-        : anomaly.status === "normal"
-          ? "No unusual patterns detected"
-          : "Collecting sensor readings"}
-    </b>
-
-    <p>${anomaly.message}</p>
-
-    <small>
-      Normal observations: ${anomaly.normal_count ?? 0}
-      · Anomalies: ${anomaly.anomaly_count ?? 0}
-    </small>
-  `;
-
-
-  // Random Forest summary
-
-  if (prediction.predicted_percent !== null) {
-
-    $("predicted-level").textContent =
-      fmt(prediction.predicted_percent, 1) + "%";
-
-    $("prediction-trend").textContent =
-      prediction.trend;
-
-  } else {
-
-    $("predicted-level").textContent = "—";
-
-    $("prediction-trend").textContent =
-      "Collecting historical readings";
-
+  if (!ai || !ai.classroom) {
+    throw new Error("Classroom ML results are missing.");
   }
 
+  const classroom = ai.classroom;
+  const prediction = ai.tank_prediction || {};
 
-  $("overview-prediction").innerHTML = `
-    <div class="ai-symbol">↗</div>
+  const samples = Array.isArray(classroom.samples)
+    ? classroom.samples
+    : [];
 
-    <b>Random Forest</b>
+  renderAnomalyCircles(samples);
 
-    <p>${prediction.message}</p>
-  `;
+  const occupiedCount = Number(classroom.occupied_count || 0);
+  const emptyCount = Number(classroom.empty_count || 0);
 
+  const waitingCount = samples.filter(sample =>
+    sample.status === "waiting" ||
+    sample.status === "error"
+  ).length;
 
-  $("prediction-card").innerHTML = `
-    <b>${prediction.label}</b>
+  const card = $("anomaly-card");
 
-    <p>${prediction.message}</p>
+  if (card) {
+    card.innerHTML = `
+      <div class="ai-symbol">⌁</div>
+      <b>${
+        waitingCount > 0
+          ? "Analysing classroom occupancy"
+          : `${occupiedCount} classroom(s) occupied`
+      }</b>
+      <p>${
+        waitingCount > 0
+          ? "Waiting for complete classroom predictions."
+          : `${emptyCount} classroom(s) empty. ML occupancy prediction is active.`
+      }</p>
+    `;
+  }
 
-    <p>
-      <strong>Current level:</strong>
-      ${prediction.current_percent}%
-    </p>
+  if ($("alert-count")) {
+    $("alert-count").textContent = emptyCount;
+  }
 
-    <p>
-      <strong>Predicted next level:</strong>
-      ${prediction.predicted_percent !== null
-        ? prediction.predicted_percent + "%"
-        : "Collecting readings"}
-    </p>
+  if ($("alert-chip")) {
+    $("alert-chip").textContent =
+      `${occupiedCount} occupied · ${emptyCount} empty`;
+  }
 
-    <small class="fine-print">
-      ${prediction.disclaimer}
-    </small>
-  `;
+  if ($("anomaly-status")) {
+    $("anomaly-status").textContent =
+      waitingCount > 0 ? "Analysing" : "ML active";
+  }
 
+  if ($("anomaly-summary")) {
+    $("anomaly-summary").textContent =
+      `${occupiedCount} occupied · ${emptyCount} empty`;
+  }
 
-  // Draw both charts
+  if ($("overview-anomaly")) {
+    $("overview-anomaly").innerHTML = `
+      <div class="ai-symbol">⌁</div>
+      <b>Classroom Occupancy ML</b>
+      <p>
+        ${occupiedCount} occupied and ${emptyCount} empty classrooms.
+      </p>
+    `;
+  }
 
-  drawAnomalyChart(anomaly.samples || []);
+  const predictedPercent = Number(prediction.predicted_percent);
 
-  drawPredictionChart(
-    ai.tank_history || [],
-    prediction.predicted_percent
+  if (Number.isFinite(predictedPercent)) {
+    if ($("predicted-level")) {
+      $("predicted-level").textContent =
+        `${fmt(predictedPercent, 1)}%`;
+    }
+
+    if ($("prediction-trend")) {
+      $("prediction-trend").textContent =
+        prediction.message || "Forecast for the next 60 seconds";
+    }
+
+    if ($("overview-prediction")) {
+      $("overview-prediction").innerHTML = `
+        <div class="ai-symbol">↗</div>
+        <b>Random Forest</b>
+        <p>
+          Predicted tank level:
+          ${fmt(predictedPercent, 1)}% after 60 seconds.
+        </p>
+      `;
+    }
+  }
+
+  renderAnomalyList(
+    currentState?.rooms || [],
+    new Set(),
+    samples
   );
 
-
-  // Model history
-
-  const samples = anomaly.samples || [];
-
-  $("event-history").innerHTML = samples.length
-    ? samples.map(sample => `
-        <div class="event-row">
-
-          <time>${sample.room_id}</time>
-
-          <b>
-            ${sample.classification.toUpperCase()}
-          </b>
-
-          <p>
-            ${sample.lux} lux ·
-            Occupancy: ${sample.occupied ? "Yes" : "No"} ·
-            Model score: ${sample.score}
-          </p>
-
-        </div>
-      `).join("")
-    : `<div class="empty-note">Waiting for sensor readings.</div>`;
-
+  renderPredictionCards(prediction);
+  drawPredictionChart(ai.tank_history || [], prediction);
+  renderEventHistory(ai.events || [], samples);
 }
 
 
 // ==========================================================
-// ISOLATION FOREST CHART
+// CLASSROOM OCCUPANCY AND LIGHTING RECOMMENDATIONS
 // ==========================================================
 
-function drawAnomalyChart(samples) {
+function renderAnomalyList(rooms, flaggedRooms, samples) {
+  let container = $("anomaly-chart");
 
-  const canvas = $("anomaly-chart");
+  if (!container) return;
 
-  if (!canvas || typeof Chart === "undefined") return;
+  if (container.tagName === "CANVAS") {
+    const replacement = document.createElement("div");
+    replacement.id = "anomaly-chart";
+    replacement.className = container.className;
+    container.replaceWith(replacement);
+    container = replacement;
+  }
 
-
-  const normalPoints = samples
-    .filter(s => s.classification === "normal")
-    .map(s => ({
-      x: s.lux,
-      y: s.score
-    }));
-
-
-  const anomalyPoints = samples
-    .filter(s => s.classification === "anomaly")
-    .map(s => ({
-      x: s.lux,
-      y: s.score
-    }));
-
-
-  const data = {
-    datasets: [
-      {
-        label: "Normal",
-        data: normalPoints,
-        backgroundColor: "#35b89a",
-        pointRadius: 7
-      },
-      {
-        label: "Anomaly",
-        data: anomalyPoints,
-        backgroundColor: "#e66a68",
-        pointRadius: 8
-      }
-    ]
-  };
-
-
-  if (anomalyChart) {
-
-    anomalyChart.data = data;
-    anomalyChart.update();
-
+  if (!samples || !samples.length) {
+    container.innerHTML = `
+      <div class="empty-note">
+        Waiting for classroom ML predictions.
+      </div>
+    `;
     return;
   }
 
+  const roomMap = new Map(
+    rooms.map(room => [room.id, room])
+  );
 
-  anomalyChart = new Chart(canvas, {
+  container.innerHTML = samples.map(sample => {
+    const roomId = sample.room || sample.room_id;
+    const room = roomMap.get(roomId);
 
-    type: "scatter",
+    const waiting =
+      sample.status === "waiting" ||
+      sample.status === "error";
 
-    data,
+    const occupied = Boolean(sample.predicted_occupied);
+    const lights = Boolean(sample.recommended_lights_on);
 
-    options: {
+    const status = waiting
+      ? "WAITING"
+      : occupied ? "OCCUPIED" : "EMPTY";
 
-      responsive: true,
+    const statusColor = waiting
+      ? "#d5b477"
+      : occupied ? "#65b88a" : "#e16f70";
 
-      maintainAspectRatio: false,
+    const explanation = waiting
+      ? sample.message || "Room data unavailable."
+      : `${fmt(sample.lux, 0)} lux · ` +
+        `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
+        `Lights recommended ${lights ? "ON" : "OFF"}`;
 
-      plugins: {
-        legend: {
-          display: true
-        }
-      },
+    return `
+      <div style="
+        display:flex;
+        align-items:center;
+        gap:12px;
+        padding:12px 14px;
+        margin-bottom:8px;
+        border:1px solid rgba(255,255,255,.07);
+        border-radius:10px;
+        background:rgba(255,255,255,.025);
+      ">
 
-      scales: {
+        <span style="
+          width:9px;
+          height:9px;
+          min-width:9px;
+          border-radius:50%;
+          background:${statusColor};
+        "></span>
 
-        x: {
-          title: {
-            display: true,
-            text: "Ambient light (lux)"
-          }
-        },
+        <div style="flex:1; min-width:0;">
+          <div style="
+            color:#eeeeee;
+            font-size:13px;
+            font-weight:600;
+            margin-bottom:4px;
+          ">
+            ${room?.name || roomId}
+          </div>
 
-        y: {
-          title: {
-            display: true,
-            text: "Isolation Forest anomaly score"
-          }
-        }
+          <div style="
+            color:#999999;
+            font-size:11px;
+          ">
+            ${explanation}
+          </div>
+        </div>
 
-      }
+        <span style="
+          color:${statusColor};
+          font-size:10px;
+          font-weight:600;
+          white-space:nowrap;
+        ">
+          ${status}
+        </span>
 
-    }
-
-  });
-
+      </div>
+    `;
+  }).join("");
 }
 
 
 // ==========================================================
-// RANDOM FOREST TANK PREDICTION CHART
+// WATER PREDICTION CARDS
+// UNCHANGED
 // ==========================================================
 
-function drawPredictionChart(history, predicted) {
+function renderPredictionCards(prediction) {
+  const current = Number(prediction.current_percent);
+  const predicted = Number(prediction.predicted_percent);
+  const horizon = Number(prediction.horizon_seconds || 60);
 
+  let html = "";
+
+  if (!Number.isFinite(predicted)) {
+    html = `
+      <b>Waiting for prediction</b>
+      <p>
+        At least three historical tank readings are needed
+        before the model can make a forecast.
+      </p>
+    `;
+  } else {
+    html = `
+      <b>Random Forest forecast</b>
+
+      <div class="prediction-value">
+        ${fmt(predicted, 1)}%
+      </div>
+
+      <p>
+        Current level: ${fmt(current, 1)}%.
+        Estimated level after ${horizon} seconds:
+        ${fmt(predicted, 1)}%.
+      </p>
+
+      <p>
+        ${prediction.message ||
+          "This is an experimental model forecast based on recent tank readings."}
+      </p>
+    `;
+  }
+
+  ["prediction-card", "prediction-card-insights"].forEach(id => {
+    if ($(id)) {
+      $(id).innerHTML = html;
+    }
+  });
+}
+
+
+// ==========================================================
+// WATER PREDICTION GRAPH
+// UNCHANGED
+// ==========================================================
+
+function drawPredictionChart(history, prediction) {
   const canvas = $("prediction-chart");
 
   if (!canvas || typeof Chart === "undefined") return;
 
+  const values = (history || [])
+    .map(Number)
+    .filter(Number.isFinite);
 
-  const labels = history.map((item, index) =>
-    "Reading " + (index + 1)
+  if (!values.length) return;
+
+  const predicted = Number(prediction.predicted_percent);
+  const current = Number(prediction.current_percent);
+
+  const labels = values.map(
+    (_, index) => `Reading ${index + 1}`
   );
 
-  const actualValues = history.map(item =>
-    Number(item.percent)
+  labels.push("+60 sec");
+
+  const actualData = [...values, null];
+
+  const forecastData = Array(values.length).fill(null);
+
+  forecastData[forecastData.length - 1] =
+    Number.isFinite(current)
+      ? current
+      : values[values.length - 1];
+
+  forecastData.push(
+    Number.isFinite(predicted) ? predicted : null
   );
-
-
-  const predictedValues = history.map(() => null);
-
-
-  if (predicted !== null && history.length > 0) {
-
-    labels.push("Next prediction");
-
-    predictedValues[predictedValues.length - 1] =
-      actualValues[actualValues.length - 1];
-
-    predictedValues.push(Number(predicted));
-
-    actualValues.push(null);
-
-  }
-
-
-  const data = {
-
-    labels,
-
-    datasets: [
-
-      {
-        label: "Actual tank level",
-        data: actualValues,
-        borderColor: "#279eaa",
-        backgroundColor: "rgba(39,158,170,0.12)",
-        tension: 0.3,
-        fill: false
-      },
-
-      {
-        label: "Random Forest prediction",
-        data: predictedValues,
-        borderColor: "#9575cd",
-        backgroundColor: "#9575cd",
-        borderDash: [6, 5],
-        pointRadius: 6,
-        tension: 0.2,
-        fill: false,
-        spanGaps: true
-      }
-
-    ]
-
-  };
-
 
   if (predictionChart) {
-
-    predictionChart.data = data;
-
-    predictionChart.update();
-
-    return;
+    predictionChart.destroy();
   }
 
-
   predictionChart = new Chart(canvas, {
-
     type: "line",
 
-    data,
+    data: {
+      labels,
+
+      datasets: [
+        {
+          label: "Actual water level",
+          data: actualData,
+          borderColor: "#4b9bd4",
+          backgroundColor: "rgba(75,155,212,.12)",
+          borderWidth: 2.5,
+          pointRadius: 2,
+          tension: .3,
+          spanGaps: false
+        },
+
+        {
+          label: "Random Forest prediction",
+          data: forecastData,
+          borderColor: "#d5b477",
+          backgroundColor: "#d5b477",
+          borderWidth: 3,
+          pointRadius: 5,
+          pointBackgroundColor: "#d5b477",
+          tension: 0,
+          spanGaps: false
+        }
+      ]
+    },
 
     options: {
-
       responsive: true,
-
       maintainAspectRatio: false,
+
+      interaction: {
+        intersect: false,
+        mode: "index"
+      },
 
       plugins: {
         legend: {
-          display: true
+          display: true,
+
+          labels: {
+            color: "#bcbcbc",
+            boxWidth: 13,
+            padding: 15,
+            font: { size: 10 }
+          }
+        },
+
+        tooltip: {
+          callbacks: {
+            label: context =>
+              `${context.dataset.label}: ${fmt(context.parsed.y, 1)}%`
+          }
         }
       },
 
       scales: {
-
         x: {
-          title: {
-            display: true,
-            text: "Sensor readings"
+          ticks: {
+            color: "#888",
+            maxTicksLimit: 7
+          },
+
+          grid: {
+            color: "rgba(255,255,255,.045)"
           }
         },
 
@@ -798,100 +960,204 @@ function drawPredictionChart(history, predicted) {
           min: 0,
           max: 100,
 
-          title: {
-            display: true,
-            text: "Tank level (%)"
+          ticks: {
+            color: "#888",
+            callback: value => `${value}%`
+          },
+
+          grid: {
+            color: "rgba(255,255,255,.07)"
           }
         }
-
       }
-
     }
-
   });
+}
 
+
+// ==========================================================
+// CLASSROOM ML HISTORY
+// ==========================================================
+
+function renderEventHistory(events, samples) {
+  const container = $("event-history");
+  if (!container) return;
+
+  if (!samples || !samples.length) {
+    container.innerHTML = `
+      <div class="empty-note">
+        Waiting for classroom ML predictions.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = samples.map(sample => {
+    const roomId = sample.room || sample.room_id;
+
+    const waiting =
+      sample.status === "waiting" ||
+      sample.status === "error";
+
+    const occupied = Boolean(sample.predicted_occupied);
+
+    const status = waiting
+      ? "WAITING"
+      : occupied ? "OCCUPIED" : "EMPTY";
+
+    const description = waiting
+      ? sample.message || "Prediction unavailable."
+      : `${fmt(sample.lux, 0)} lux · ` +
+        `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
+        `Lighting recommendation: ${
+          sample.recommended_lights_on ? "ON" : "OFF"
+        }`;
+
+    return `
+      <div class="event-row">
+        <div>
+          <strong>${roomId} · ${status}</strong>
+          <small>${description}</small>
+        </div>
+
+        <span class="status ${
+          waiting ? "warning" : occupied ? "good" : "danger"
+        }">
+          ${status}
+        </span>
+      </div>
+    `;
+  }).join("");
 }
 
 
 // ==========================================================
 // ENERGY ANALYTICS
+// UNCHANGED
 // ==========================================================
 
 async function loadInsights() {
-
   try {
+    const data = await api("/api/analytics");
+    const energy = data.energy || {};
 
-    const analytics = await api("/api/analytics");
+    if ($("analytics-kwh")) {
+      $("analytics-kwh").textContent =
+        `${fmt(energy.energy_kwh ?? energy.daily_energy_kwh, 2)} kWh`;
+    }
 
-    $("analytics-kwh").textContent =
-      analytics.energy.estimated_daily_kwh + " kWh";
+    if ($("analytics-waste")) {
+      $("analytics-waste").textContent =
+        `${fmt(energy.potential_savings_kwh, 2)} kWh`;
+    }
 
-    $("analytics-waste").textContent =
-      analytics.energy.potential_waste_kwh + " kWh";
+    if ($("analytics-waste-cost")) {
+      $("analytics-waste-cost").textContent =
+        `₹${fmt(energy.potential_savings_cost, 2)} potential estimated savings`;
+    }
 
-    $("analytics-waste-cost").textContent =
-      "₹" + analytics.energy.potential_waste_cost +
-      " potential daily cost";
-
-
-    const maxLoad = Math.max(
-      ...currentState.rooms.map(room => room.load_w),
-      1
-    );
-
-
-    $("energy-bars").innerHTML =
-      currentState.rooms.map(room => `
-
-        <div class="energy-item">
-
-          <span>${room.name}</span>
-
-          <div class="bar-track">
-
-            <div
-              class="bar-fill"
-              style="width:${room.load_w / maxLoad * 100}%"
-            ></div>
-
-          </div>
-
-          <b>${room.load_w} W</b>
-
-        </div>
-
-      `).join("");
-
-
-    const ai = await api("/api/ai");
-
-    renderML(ai);
+    renderEnergyBars(currentState?.rooms || [], energy);
 
   } catch (error) {
-
     console.error("Analytics error:", error);
-
   }
+}
 
+function renderEnergyBars(rooms, energy) {
+  const container = $("energy-bars");
+
+  if (!container || !rooms.length) return;
+
+  const loads = rooms.map(room => ({
+    id: room.id,
+
+    watts: room.lights_on
+      ? (room.id.startsWith("L") ? 600 : 400)
+      : 0
+  }));
+
+  const max = Math.max(
+    1,
+    ...loads.map(item => item.watts)
+  );
+
+  container.innerHTML = loads.map(item => `
+    <div class="energy-row">
+      <span>${item.id}</span>
+
+      <div class="energy-track">
+        <div
+          class="energy-fill"
+          style="width:${(item.watts / max) * 100}%"
+        ></div>
+      </div>
+
+      <b>${item.watts} W</b>
+    </div>
+  `).join("");
 }
 
 
 // ==========================================================
-// TOAST MESSAGE
+// REFRESH
 // ==========================================================
 
-function showToast(message) {
+async function refresh(tick = false) {
+  try {
+    const state = tick
+      ? await api("/api/tick", { method: "POST" })
+      : await api("/api/state");
 
-  const toast = $("toast");
+    render(state);
 
-  toast.textContent = message;
+    try {
+      const ai = await api("/api/ai");
 
-  toast.style.display = "block";
+      renderML(ai);
 
-  setTimeout(() => {
-    toast.style.display = "none";
-  }, 1800);
+    } catch (error) {
+      console.error("ML analysis error:", error);
 
+      renderAnomalyCircles([]);
+
+      if ($("anomaly-card")) {
+        $("anomaly-card").innerHTML = `
+          <div class="ai-symbol">⌁</div>
+          <b>Classroom ML unavailable</b>
+          <p>Check the backend classroom prediction response.</p>
+        `;
+      }
+
+      if ($("anomaly-status")) {
+        $("anomaly-status").textContent = "Model unavailable";
+      }
+
+      if ($("anomaly-summary")) {
+        $("anomaly-summary").textContent =
+          "Could not retrieve classroom ML predictions.";
+      }
+
+      const chart = $("anomaly-chart");
+
+      if (chart) {
+        chart.innerHTML = `
+          <div class="empty-note">
+            Classroom ML predictions unavailable.
+            Check the backend terminal.
+          </div>
+        `;
+      }
+    }
+
+    await loadInsights();
+
+  } catch (error) {
+    console.error("Dashboard refresh error:", error);
+
+    showToast(
+      "Could not connect to the backend. Check that the server is running."
+    );
+  }
 }
 
 
@@ -901,7 +1167,5 @@ function showToast(message) {
 
 refresh(false);
 
-// Update simulated readings every five seconds.
-setInterval(() => {
-  refresh(true);
-}, 5000);
+setInterval(() => refresh(true), 5000);
+

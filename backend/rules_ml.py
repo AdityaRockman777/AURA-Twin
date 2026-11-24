@@ -1,245 +1,398 @@
 
+
 import numpy as np
-from sklearn.ensemble import IsolationForest, RandomForestRegressor
+
+from sklearn.ensemble import (
+    RandomForestClassifier,
+    RandomForestRegressor
+)
+
+
+# ==========================================================
+# CONFIGURATION
+# ==========================================================
+
+SENSOR_INTERVAL_SECONDS = 5
+PREDICTION_HORIZON_SECONDS = 60
+
+FUTURE_STEPS = (
+    PREDICTION_HORIZON_SECONDS // SENSOR_INTERVAL_SECONDS
+)
+
+TARIFF = 8
+OPERATING_HOURS = 8
+
+ROOM_IDS = ["C1", "C2", "C3", "L1", "L2"]
+
+TREND_WINDOW = 8
+DISPARITY_THRESHOLD = 10.0
+
+# CLASSROOM LIGHTING SETTINGS
+LUX_THRESHOLD = 300.0
+
+# WATER ALERT SETTINGS
+SUDDEN_WATER_CHANGE_THRESHOLD = 1.5
+
+LOW_WATER_CRITICAL = 20.0
+LOW_WATER_WARNING = 25.0
+
+HIGH_WATER_CRITICAL = 90.0
+HIGH_WATER_WARNING = 85.0
 
 
 # ==========================================================
 # 1. ENERGY ANALYTICS
 # ==========================================================
 
-def energy_summary(rooms, tariff=8, hours=8):
+def energy_summary(rooms, tariff=TARIFF, hours=OPERATING_HOURS):
 
-    total_kwh = 0.0
-    wasted_kwh = 0.0
+    total_watts = sum(
+        room["load_w"]
+        for room in rooms
+        if room["lights_on"]
+    )
 
-    for room in rooms:
+    energy_kwh = (total_watts * hours) / 1000
+    cost = energy_kwh * tariff
 
-        kwh = float(room["load_w"]) * hours / 1000
-        total_kwh += kwh
+    total_possible_watts = sum(
+        room["load_w"]
+        for room in rooms
+    )
 
-        if not room["occupied"] and room["lights_on"]:
-            wasted_kwh += kwh
+    possible_kwh = (
+        total_possible_watts * hours
+    ) / 1000
+
+    possible_cost = possible_kwh * tariff
+
+    savings_kwh = max(
+        0,
+        possible_kwh - energy_kwh
+    )
+
+    savings_cost = savings_kwh * tariff
 
     return {
-        "estimated_daily_kwh": round(total_kwh, 2),
-        "estimated_daily_cost": round(total_kwh * tariff, 2),
-        "potential_waste_kwh": round(wasted_kwh, 2),
-        "potential_waste_cost": round(wasted_kwh * tariff, 2),
+        "active_load_w": round(total_watts, 2),
+        "energy_kwh": round(energy_kwh, 2),
+        "estimated_cost": round(cost, 2),
+        "possible_energy_kwh": round(possible_kwh, 2),
+        "potential_savings_kwh": round(savings_kwh, 2),
+        "potential_savings_cost": round(savings_cost, 2),
         "tariff": tariff,
         "operating_hours": hours
     }
 
 
 # ==========================================================
-# 2. ISOLATION FOREST - ANOMALY DETECTION
+# 2. CLASSROOM ML: OCCUPANCY + LIGHTING
 # ==========================================================
 
-def train_isolation_forest():
+def get_classroom_features(pir, lux):
 
-    rng = np.random.default_rng(42)
+    pir = float(pir)
+    lux = float(lux)
 
-    count = 3000
+    return [
+        pir,
+        np.log1p(max(0, lux))
+    ]
 
-    occupied = rng.integers(0, 2, count)
 
-    light_probability = np.where(
-        occupied == 1, 0.80, 0.12
-    )
+def generate_classroom_training_data(
+    samples=12000,
+    random_state=42
+):
 
-    lights_on = (
-        rng.random(count) < light_probability
-    ).astype(int)
+    rng = np.random.default_rng(random_state)
 
-    lux = np.clip(
-        rng.normal(450, 160, count),
-        50,
-        950
-    )
+    X = []
+    y = []
 
-    tank_percent = rng.uniform(20, 95, count)
+    for _ in range(samples):
 
-    training_data = np.column_stack([
-        occupied,
-        lux / 1000,
-        lights_on,
-        tank_percent / 100
-    ])
+        # Actual occupancy used as the training label.
+        actual_occupied = int(
+            rng.integers(0, 2)
+        )
 
-    model = IsolationForest(
+        # Simulate PIR sensor imperfections.
+        if actual_occupied:
+
+            pir = int(
+                rng.random() < 0.92
+            )
+
+        else:
+
+            pir = int(
+                rng.random() < 0.04
+            )
+
+        # Simulated ambient light reading.
+        lux = rng.uniform(10, 1200)
+
+        features = get_classroom_features(
+            pir,
+            lux
+        )
+
+        X.append(features)
+        y.append(actual_occupied)
+
+    return np.array(X), np.array(y)
+
+
+def train_classroom_model():
+
+    X, y = generate_classroom_training_data()
+
+    model = RandomForestClassifier(
         n_estimators=150,
-        contamination=0.04,
-        random_state=42
+        max_depth=10,
+        min_samples_leaf=3,
+        random_state=42,
+        class_weight="balanced",
+        n_jobs=-1
     )
 
-    model.fit(training_data)
+    model.fit(X, y)
 
     return model
 
 
-# Train Isolation Forest
-isolation_model = train_isolation_forest()
+CLASSROOM_MODEL = train_classroom_model()
 
 
-def detect_anomalies(readings):
-
-    if not readings:
-
-        return {
-            "status": "collecting",
-            "message": "Waiting for sensor readings.",
-            "source": None,
-            "samples": [],
-            "anomalies": [],
-            "normal_count": 0,
-            "anomaly_count": 0,
-            "model": "Isolation Forest"
-        }
+def predict_classroom_occupancy(readings):
 
     latest_by_room = {}
 
     for reading in readings:
 
-        room_id = reading.get("room_id")
+        room_id = (
+            reading.get("room_id")
+            or reading.get("room")
+        )
 
-        if room_id and room_id not in latest_by_room:
+        if room_id:
             latest_by_room[room_id] = reading
 
-    samples = []
-    anomalies = []
+    results = []
 
-    for room_id, reading in latest_by_room.items():
+    for room_id in ROOM_IDS:
+
+        reading = latest_by_room.get(room_id)
+
+        if reading is None:
+
+            results.append({
+                "room": room_id,
+                "room_id": room_id,
+                "status": "waiting",
+                "message": "Waiting for sensor readings."
+            })
+
+            continue
 
         try:
 
+            # Current occupied field represents simulated PIR input.
+            pir = float(reading["occupied"])
+            lux = float(reading["lux"])
+
+            if pir not in (0, 1):
+                raise ValueError("Invalid PIR reading")
+
+            if not np.isfinite(lux) or lux < 0:
+                raise ValueError("Invalid lux reading")
+
             features = np.array([[
-                float(reading["occupied"]),
-                float(reading["lux"]) / 1000,
-                float(reading["lights_on"]),
-                float(reading["tank_percent"]) / 100
+                *get_classroom_features(
+                    pir,
+                    lux
+                )
             ]])
 
+            # ML occupancy prediction.
             prediction = int(
-                isolation_model.predict(features)[0]
+                CLASSROOM_MODEL.predict(features)[0]
             )
 
-            score = float(
-                isolation_model.decision_function(features)[0]
+            probabilities = (
+                CLASSROOM_MODEL.predict_proba(features)[0]
             )
 
-            is_anomaly = prediction == -1
+            confidence = float(
+                np.max(probabilities) * 100
+            )
 
-            sample = {
-                "room_id": str(room_id),
-                "lux": round(float(reading["lux"]), 1),
-                "occupied": int(reading["occupied"]),
-                "lights_on": int(reading["lights_on"]),
-                "tank_percent": round(
-                    float(reading["tank_percent"]), 1
+            predicted_occupied = prediction == 1
+
+            # Lighting recommendation.
+            recommended_lights = (
+                predicted_occupied
+                and lux < LUX_THRESHOLD
+            )
+
+            if not predicted_occupied:
+
+                reason = "Room predicted empty."
+
+            elif lux < LUX_THRESHOLD:
+
+                reason = "Room occupied and ambient light is low."
+
+            else:
+
+                reason = "Room occupied but ambient light is sufficient."
+
+            results.append({
+
+                "room": room_id,
+                "room_id": room_id,
+
+                "status": "ready",
+
+                "pir_reading": int(pir),
+
+                "lux": round(lux, 2),
+
+                "predicted_occupied": predicted_occupied,
+
+                "occupancy_label": (
+                    "Occupied"
+                    if predicted_occupied
+                    else "Empty"
                 ),
-                "score": round(score, 4),
-                "classification": (
-                    "anomaly" if is_anomaly else "normal"
-                )
-            }
 
-            samples.append(sample)
+                "occupancy_confidence": round(
+                    confidence, 2
+                ),
 
-            if is_anomaly:
-                anomalies.append(sample)
+                "recommended_lights_on": bool(
+                    recommended_lights
+                ),
+
+                "lighting_recommendation": (
+                    "ON"
+                    if recommended_lights
+                    else "OFF"
+                ),
+
+                "actual_lights_on": bool(
+                    reading.get("lights_on", False)
+                ),
+
+                "reason": reason
+
+            })
 
         except (KeyError, TypeError, ValueError):
-            continue
 
-    anomaly_count = len(anomalies)
-    normal_count = len(samples) - anomaly_count
+            results.append({
 
-    if anomaly_count > 0:
+                "room": room_id,
+                "room_id": room_id,
 
-        source = ", ".join(
-            item["room_id"] for item in anomalies
-        )
+                "status": "error",
 
-        status = "flagged"
+                "message": "Invalid classroom sensor data."
 
-        message = (
-            "Isolation Forest identified unusual sensor "
-            "patterns in " + source + "."
-        )
+            })
 
-    else:
-
-        source = None
-        status = "normal"
-
-        message = (
-            "No unusual patterns were identified "
-            "in the latest room readings."
-        )
+    occupied_count = sum(
+        1
+        for room in results
+        if room.get("predicted_occupied") is True
+    )
 
     return {
-        "status": status,
-        "message": message,
-        "source": source,
-        "samples": samples,
-        "anomalies": anomalies,
-        "normal_count": normal_count,
-        "anomaly_count": anomaly_count,
-        "model": "Isolation Forest"
+
+        "status": "ready",
+
+        "occupied_count": occupied_count,
+
+        "empty_count": len(ROOM_IDS) - occupied_count,
+
+        "samples": results
+
     }
 
 
 # ==========================================================
-# 3. RANDOM FOREST - WATER LEVEL PREDICTION
+# 3. SYNTHETIC WATER TRAINING DATA
 # ==========================================================
 
-def generate_tank_training_data():
+def generate_tank_training_data(
+    trajectories=500,
+    readings_per_trajectory=100
+):
 
-    rng = np.random.default_rng(123)
+    rng = np.random.default_rng(42)
 
     X = []
     y = []
 
-    for _ in range(200):
+    for _ in range(trajectories):
 
-        level = rng.uniform(20, 95)
+        level = rng.uniform(30, 95)
+        consumption_rate = rng.uniform(0.01, 0.20)
 
-        history = [level, level, level]
+        history = [
+            level,
+            level,
+            level
+        ]
 
-        for _ in range(60):
+        for _ in range(readings_per_trajectory):
 
-            consumption = rng.uniform(0.02, 0.30)
+            change = -consumption_rate
 
-            refill = 0.0
+            if rng.random() < 0.025:
+                change += rng.uniform(1, 6)
 
-            if rng.random() < 0.04:
-                refill = rng.uniform(1.0, 8.0)
+            noise = rng.normal(0, 0.04)
 
-            noise = rng.normal(0, 0.025)
-
-            next_level = np.clip(
-                history[-1] - consumption + refill + noise,
+            level = np.clip(
+                level + change + noise,
                 0,
                 100
             )
 
-            current = history[-1]
-            previous = history[-2]
-            older = history[-3]
+            history.append(level)
 
-            X.append([
-                current,
-                previous,
+        for index in range(
+            2,
+            len(history) - FUTURE_STEPS
+        ):
+
+            older = history[index - 2]
+            previous = history[index - 1]
+            current = history[index]
+
+            feature_vector = [
                 older,
+                previous,
+                current,
                 current - previous,
                 previous - older
-            ])
+            ]
 
-            y.append(next_level)
+            future_level = history[
+                index + FUTURE_STEPS
+            ]
 
-            history.append(next_level)
+            X.append(feature_vector)
+            y.append(future_level)
 
     return np.array(X), np.array(y)
 
+
+# ==========================================================
+# 4. TRAIN RANDOM FOREST REGRESSOR
+# ==========================================================
 
 def train_random_forest():
 
@@ -258,168 +411,392 @@ def train_random_forest():
     return model
 
 
-# Train Random Forest
-tank_model = train_random_forest()
+TANK_MODEL = train_random_forest()
 
 
 # ==========================================================
-# 4. HISTORICAL TANK DATA
+# 5. CLEAN WATER HISTORY
 # ==========================================================
 
-def get_tank_history(readings, max_points=30):
+def clean_water_history(water_history):
 
-    chronological = list(reversed(readings))
+    cleaned = []
 
-    levels = []
-
-    for reading in chronological:
+    for reading in water_history:
 
         try:
 
-            value = float(reading["tank_percent"])
+            value = float(
+                reading["tank_percent"]
+            )
 
-            if not np.isfinite(value):
-                continue
+            if np.isfinite(value):
 
-            if not levels or abs(
-                value - levels[-1]["percent"]
-            ) > 0.0001:
-
-                levels.append({
-                    "percent": round(value, 2),
-                    "timestamp": str(
-                        reading.get("timestamp", "")
-                    )
-                })
+                cleaned.append(
+                    float(np.clip(value, 0, 100))
+                )
 
         except (KeyError, TypeError, ValueError):
             continue
 
-    return levels[-max_points:]
+    return cleaned
 
 
 # ==========================================================
-# 5. RANDOM FOREST PREDICTION
+# 6. LINEAR REGRESSION TREND FORECAST
 # ==========================================================
 
-def predict_tank_level(readings, current_percent):
+def calculate_trend_prediction(history):
 
-    chronological = list(reversed(readings))
+    recent_values = np.array(
+        history[-TREND_WINDOW:],
+        dtype=float
+    )
 
-    levels = []
+    if len(recent_values) < 3:
+        return None, None, None
 
-    for reading in chronological:
+    time_values = (
+        np.arange(len(recent_values))
+        * SENSOR_INTERVAL_SECONDS
+    )
 
-        try:
+    slope, intercept = np.polyfit(
+        time_values,
+        recent_values,
+        1
+    )
 
-            value = float(reading["tank_percent"])
+    future_time = (
+        time_values[-1]
+        + PREDICTION_HORIZON_SECONDS
+    )
 
-            if not np.isfinite(value):
-                continue
+    trend_prediction = (
+        slope * future_time + intercept
+    )
 
-            if not levels or abs(value - levels[-1]) > 0.0001:
-                levels.append(value)
+    trend_prediction = float(
+        np.clip(trend_prediction, 0, 100)
+    )
 
-        except (KeyError, TypeError, ValueError):
-            continue
+    change_per_interval = (
+        slope * SENSOR_INTERVAL_SECONDS
+    )
 
-    if len(levels) < 3:
+    change_per_minute = slope * 60
+
+    return (
+        trend_prediction,
+        float(change_per_interval),
+        float(change_per_minute)
+    )
+
+
+# ==========================================================
+# 7. WATER LEVEL ALERTS
+# ==========================================================
+
+def calculate_water_risk(
+    current_percent,
+    change_per_minute,
+    history
+):
+
+    current = float(current_percent)
+
+    sudden_change = 0.0
+
+    if len(history) >= 2:
+        sudden_change = history[-1] - history[-2]
+
+    # Sudden large drop.
+    if sudden_change <= -SUDDEN_WATER_CHANGE_THRESHOLD:
 
         return {
-            "status": "collecting",
-            "label": "Random Forest Regression",
+            "status": "critical",
+            "alert": True,
+            "alert_type": "sudden_drop",
             "message": (
-                "Collecting at least three different "
-                "tank-level readings."
-            ),
-            "current_percent": round(
-                float(current_percent), 1
-            ),
-            "predicted_percent": None,
-            "predicted_change": None,
-            "trend": "waiting",
-            "disclaimer": (
-                "Exploratory model trained on synthetic "
-                "water-level trajectories."
-            ),
-            "model": "Random Forest Regressor"
+                "RED ALERT: Sudden large water-level drop detected!"
+            )
         }
 
-    current = levels[-1]
-    previous = levels[-2]
-    older = levels[-3]
+    # Sudden large increase.
+    if sudden_change >= SUDDEN_WATER_CHANGE_THRESHOLD:
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "sudden_rise",
+            "message": (
+                "RED ALERT: Sudden large water-level increase detected!"
+            )
+        }
+
+    # Critical low water.
+    if current <= LOW_WATER_CRITICAL:
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "low_water",
+            "message": "CRITICAL: Water level is at or below 20%."
+        }
+
+    # Critical high water.
+    if current >= HIGH_WATER_CRITICAL:
+
+        return {
+            "status": "critical",
+            "alert": True,
+            "alert_type": "overfill",
+            "message": "CRITICAL: Tank level has reached 90% or higher."
+        }
+
+    # Approaching low-water critical level.
+    if current <= LOW_WATER_WARNING:
+
+        return {
+            "status": "warning",
+            "alert": True,
+            "alert_type": "low_water_warning",
+            "message": "WARNING: Water level is approaching 20%."
+        }
+
+    # Approaching overfill.
+    if current >= HIGH_WATER_WARNING:
+
+        return {
+            "status": "warning",
+            "alert": True,
+            "alert_type": "high_water_warning",
+            "message": "WARNING: Water level is approaching overfill."
+        }
+
+    return {
+        "status": "normal",
+        "alert": False,
+        "alert_type": None,
+        "message": "Water level is within the normal range."
+    }
+
+
+# ==========================================================
+# 8. WATER LEVEL PREDICTION
+# ==========================================================
+
+def predict_tank_level(
+    water_history,
+    current_percent
+):
+
+    history = clean_water_history(water_history)
+
+    current = float(
+        np.clip(current_percent, 0, 100)
+    )
+
+    if len(history) < 3:
+
+        return {
+            "status": "collecting_data",
+            "current_percent": round(current, 2),
+            "predicted_percent": None,
+            "trend_prediction": None,
+            "forecast_gap": None,
+            "disparity_detected": False,
+            "change_percent": None,
+            "average_change_per_interval": None,
+            "change_percent_per_minute": None,
+            "water_risk": {
+                "status": "collecting_data",
+                "alert": False,
+                "alert_type": None,
+                "message": "Collecting water-level readings."
+            },
+            "horizon_seconds": PREDICTION_HORIZON_SECONDS,
+            "horizon_label": "1 minute ahead",
+            "message": "Collecting at least 3 water-level readings."
+        }
+
+    # Random Forest prediction.
+    older = history[-3]
+    previous = history[-2]
+    latest = history[-1]
 
     features = np.array([[
-        current,
-        previous,
         older,
-        current - previous,
+        previous,
+        latest,
+        latest - previous,
         previous - older
     ]])
 
-    predicted = float(
-        tank_model.predict(features)[0]
+    rf_prediction = float(
+        TANK_MODEL.predict(features)[0]
     )
+
+    rf_prediction = float(
+        np.clip(rf_prediction, 0, 100)
+    )
+
+    # Linear regression trend prediction.
+    (
+        trend_prediction,
+        average_change,
+        change_per_minute
+    ) = calculate_trend_prediction(history)
+
+    # Check the latest actual water-level movement.
+    latest_change = history[-1] - history[-2]
+
+    # Falling water must not produce an increasing forecast.
+    if average_change < 0 or latest_change < 0:
+
+        trend_prediction = min(
+            trend_prediction,
+            current
+        )
+
+        predicted = min(
+            rf_prediction,
+            trend_prediction,
+            current
+        )
+
+    # Rising water must not produce a decreasing forecast.
+    elif average_change > 0 and latest_change > 0:
+
+        trend_prediction = max(
+            trend_prediction,
+            current
+        )
+
+        predicted = max(
+            rf_prediction,
+            trend_prediction,
+            current
+        )
+
+    else:
+
+        predicted = current
+        trend_prediction = current
 
     predicted = float(
         np.clip(predicted, 0, 100)
     )
 
-    change = predicted - current
-
-    if change > 0.2:
-        trend = "increasing"
-
-    elif change < -0.2:
-        trend = "decreasing"
-
-    else:
-        trend = "approximately stable"
-
-    return {
-        "status": "predicted",
-        "label": "Random Forest Regression",
-        "message": (
-            "The model estimates that the next tank "
-            "reading will be " + trend + "."
-        ),
-        "current_percent": round(
-            float(current_percent), 1
-        ),
-        "predicted_percent": round(predicted, 2),
-        "predicted_change": round(change, 2),
-        "trend": trend,
-        "disclaimer": (
-            "Exploratory prediction trained on synthetic "
-            "water-level trajectories. Not validated "
-            "against real campus sensor data."
-        ),
-        "model": "Random Forest Regressor"
-    }
-
-
-# ==========================================================
-# 6. COMBINED ML OUTPUT
-# ==========================================================
-
-def ml_insights(readings, current_percent):
-
-    # Convert SQLite Row objects into dictionaries.
-    readings = [
-        dict(reading) for reading in readings
-    ]
-
-    anomaly_result = detect_anomalies(readings)
-
-    prediction_result = predict_tank_level(
-        readings,
-        current_percent
+    trend_prediction = float(
+        np.clip(trend_prediction, 0, 100)
     )
 
-    tank_history = get_tank_history(readings)
+    # Compare RF and trend forecasts.
+    forecast_gap = abs(
+        rf_prediction - trend_prediction
+    )
+
+    disparity_detected = (
+        forecast_gap > DISPARITY_THRESHOLD
+    )
+
+    # Actual water-level alerts.
+    water_risk = calculate_water_risk(
+        current,
+        change_per_minute,
+        history
+    )
 
     return {
-        "anomaly": anomaly_result,
-        "tank_prediction": prediction_result,
-        "tank_history": tank_history
+        "status": "ready",
+
+        "current_percent": round(current, 2),
+
+        "predicted_percent": round(predicted, 2),
+
+        "trend_prediction": round(
+            trend_prediction, 2
+        ),
+
+        "forecast_gap": round(
+            forecast_gap, 2
+        ),
+
+        "disparity_detected": disparity_detected,
+
+        "change_percent": round(
+            predicted - current, 2
+        ),
+
+        "average_change_per_interval": round(
+            average_change, 4
+        ),
+
+        "change_percent_per_minute": round(
+            change_per_minute, 4
+        ),
+
+        "water_risk": water_risk,
+
+        "horizon_seconds": PREDICTION_HORIZON_SECONDS,
+
+        "horizon_label": "1 minute ahead",
+
+        "message": (
+            "Water forecast uses Random Forest and recent "
+            "linear trend. The final forecast follows the "
+            "recent direction of water movement."
+        )
     }
+
+
+# ==========================================================
+# 9. COMPLETE ML INSIGHTS
+# ==========================================================
+
+def ml_insights(
+    room_readings,
+    water_history,
+    current_tank_percent
+):
+
+    classroom_result = predict_classroom_occupancy(
+        room_readings
+    )
+
+    tank_prediction = predict_tank_level(
+        water_history,
+        current_tank_percent
+    )
+
+    history = clean_water_history(
+        water_history
+    )
+
+    return {
+
+        "classroom": classroom_result,
+
+        "tank_prediction": tank_prediction,
+
+        "tank_history": history[-60:],
+
+        "training_status": {
+
+            "classroom_model": "trained",
+
+            "water_model": "trained",
+
+            "prediction_horizon_seconds": PREDICTION_HORIZON_SECONDS,
+
+            "sensor_interval_seconds": SENSOR_INTERVAL_SECONDS,
+
+            "future_steps": FUTURE_STEPS,
+
+            "training_data": "synthetic"
+
+        }
+
+    }
+
