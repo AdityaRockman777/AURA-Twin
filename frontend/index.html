@@ -1,76 +1,862 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AwaazTwin | Campus Digital Twin</title>
+
+  <title>AURA-Twin | AI Campus Digital Twin</title>
+
   <link rel="stylesheet" href="/static/style.css" />
+
+  <!-- Interactive charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
+
 <body>
 <div class="app-shell">
+
+  <!-- SIDEBAR -->
   <aside class="sidebar">
-    <div class="brand"><div class="brand-mark">A</div><div><b>AwaazTwin</b><small>Campus digital twin</small></div></div>
+
+    <div class="brand">
+      <div class="brand-mark">A</div>
+      <div>
+        <b>AURA-Twin</b>
+        <small>AI Campus Digital Twin</small>
+      </div>
+    </div>
+
     <div class="side-label">WORKSPACE</div>
-    <button class="nav active" data-page="overview"><span>◫</span> Overview</button>
-    <button class="nav" data-page="rooms"><span>▦</span> Classroom monitoring</button>
-    <button class="nav" data-page="water"><span>◉</span> Water tank</button>
-    <button class="nav" data-page="insights"><span>⌁</span> AI & analytics</button>
-    <div class="sidebar-bottom"><span class="live-dot"></span> Simulation environment <small>All sensor values are simulated</small></div>
+
+    <button class="nav active" data-page="overview">
+      <span>◫</span> Overview
+    </button>
+
+    <button class="nav" data-page="rooms">
+      <span>▦</span> Classroom monitoring
+    </button>
+
+    <button class="nav" data-page="water">
+      <span>◉</span> Water tank
+    </button>
+
+    <button class="nav" data-page="insights">
+      <span>⌁</span> ML intelligence
+    </button>
+
+    <div class="sidebar-bottom">
+      <span class="live-dot"></span>
+      Simulation environment
+      <small>All sensor values are simulated</small>
+    </div>
+
   </aside>
 
+
+  <!-- MAIN CONTENT -->
   <main class="main">
+
+    <!-- TOP HEADER -->
     <header class="topbar">
-      <div><div class="eyebrow">CAMPUS RESOURCE MANAGEMENT</div><h1 id="page-title">Campus overview</h1></div>
-      <div class="top-right"><span class="simulation-pill"><i></i> SIMULATION MODE</span><span class="clock" id="clock">--:--:--</span></div>
+
+      <div>
+        <div class="eyebrow">AI-DRIVEN CAMPUS RESOURCE MANAGEMENT</div>
+        <h1 id="page-title">Campus overview</h1>
+      </div>
+
+      <div class="top-right">
+        <span class="simulation-pill">
+          <i></i> SIMULATION MODE
+        </span>
+
+        <span class="clock" id="clock">--:--:--</span>
+      </div>
+
     </header>
 
+
+    <!-- ================================= -->
+    <!-- PAGE 1: OVERVIEW -->
+    <!-- ================================= -->
+
     <section class="page active" id="page-overview">
+
       <div class="hero">
-        <div><div class="eyebrow light">AI-DRIVEN DIGITAL TWIN</div><h2>See your campus.<br><em>Understand its resources.</em></h2>
-          <p>A low-cost prototype connecting classroom occupancy, ambient light and water-level monitoring in one campus view.</p>
-          <div class="hero-tags"><span>5 monitored spaces</span><span>3 sensor types</span><span>Live simulated data</span></div>
+
+        <div>
+          <div class="eyebrow light">AI-DRIVEN DIGITAL TWIN</div>
+
+          <h2>
+            See your campus.<br />
+            <em>Understand its resources.</em>
+          </h2>
+
+          <p>
+            An intelligent campus monitoring prototype combining
+            classroom occupancy, ambient light and water-level
+            monitoring with machine-learning-based analysis.
+          </p>
+
+          <div class="hero-tags">
+            <span>5 monitored spaces</span>
+            <span>3 sensor types</span>
+            <span>ML-assisted analysis</span>
+          </div>
         </div>
-        <div class="hero-graphic"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="core">AT</div><span class="node node-a">PIR</span><span class="node node-b">LUX</span><span class="node node-c">WATER</span></div>
+
+        <div class="hero-graphic">
+          <div class="orbit orbit-one"></div>
+          <div class="orbit orbit-two"></div>
+          <div class="core">AT</div>
+
+          <span class="node node-a">PIR</span>
+          <span class="node node-b">LUX</span>
+          <span class="node node-c">WATER</span>
+        </div>
+
       </div>
-      <div class="section-heading"><div><h3>Campus at a glance</h3><p>Latest simulated sensor snapshot</p></div><span class="updated" id="updated">Waiting for readings…</span></div>
+
+
+      <div class="section-heading">
+
+        <div>
+          <h3>Campus at a glance</h3>
+          <p>Latest simulated sensor snapshot</p>
+        </div>
+
+        <span class="updated" id="updated">
+          Waiting for readings…
+        </span>
+
+      </div>
+
+
+      <!-- CAMPUS METRICS -->
       <div class="metric-grid">
-        <div class="metric-card"><div class="metric-top"><span>Occupied spaces</span><span class="metric-icon blue">⌂</span></div><strong id="occupied-count">—</strong><small>of 5 monitored spaces</small></div>
-        <div class="metric-card"><div class="metric-top"><span>Water availability</span><span class="metric-icon cyan">◉</span></div><strong id="water-main">—</strong><small id="water-litres">— litres estimated</small></div>
-        <div class="metric-card"><div class="metric-top"><span>Estimated daily energy</span><span class="metric-icon purple">ϟ</span></div><strong id="energy-main">—</strong><small id="energy-cost">— estimated daily cost</small></div>
-        <div class="metric-card"><div class="metric-top"><span>Active alerts</span><span class="metric-icon amber">!</span></div><strong id="alert-count">—</strong><small>Based on current rules</small></div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span>Occupied spaces</span>
+            <span class="metric-icon blue">⌂</span>
+          </div>
+
+          <strong id="occupied-count">—</strong>
+          <small>Of 5 monitored spaces</small>
+        </div>
+
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span>Water availability</span>
+            <span class="metric-icon cyan">◉</span>
+          </div>
+
+          <strong id="water-main">—</strong>
+          <small id="water-litres">— litres estimated</small>
+        </div>
+
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span>Estimated daily energy</span>
+            <span class="metric-icon purple">ϟ</span>
+          </div>
+
+          <strong id="energy-main">—</strong>
+          <small id="energy-cost">— estimated daily cost</small>
+        </div>
+
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span>AI anomaly status</span>
+            <span class="metric-icon amber">AI</span>
+          </div>
+
+          <strong id="alert-count">—</strong>
+          <small id="alert-chip">Awaiting model analysis</small>
+        </div>
+
       </div>
+
+
+      <!-- ROOM AND TANK OVERVIEW -->
       <div class="content-grid">
-        <div class="panel"><div class="panel-head"><div><h3>Room status</h3><p>Occupancy and ambient light context</p></div><button class="text-button" data-goto="rooms">Manage rooms →</button></div><div id="room-overview" class="room-list"></div></div>
-        <div class="panel"><div class="panel-head"><div><h3>Water tank</h3><p>Ultrasonic level estimate</p></div><span class="mini-live">LIVE</span></div><div class="tank-summary"><div class="tank-visual"><div class="tank-water" id="tank-water"></div><span class="tank-percent" id="tank-percent">—%</span></div><div><strong id="tank-litres-side">— L</strong><p>of 5,000 L capacity</p><div class="tank-meta"><span>Water depth</span><b id="tank-depth">— cm</b></div><div class="tank-meta"><span>Sensor distance</span><b id="tank-distance">— cm</b></div></div></div><button class="outline-button full" data-goto="water">Open tank simulator</button></div>
+
+        <div class="panel">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Room status</h3>
+              <p>Occupancy and ambient light readings</p>
+            </div>
+
+            <button class="text-button" data-goto="rooms">
+              Manage rooms →
+            </button>
+
+          </div>
+
+          <div id="room-overview" class="room-list"></div>
+
+        </div>
+
+
+        <div class="panel">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Water tank</h3>
+              <p>Ultrasonic level estimate</p>
+            </div>
+
+            <span class="mini-live">LIVE</span>
+
+          </div>
+
+
+          <div class="tank-summary">
+
+            <div class="tank-visual">
+              <div class="tank-water" id="tank-water"></div>
+              <span class="tank-percent" id="tank-percent">—%</span>
+            </div>
+
+            <div>
+
+              <strong id="tank-litres-side">— L</strong>
+              <p>Of 5,000 L capacity</p>
+
+              <div class="tank-meta">
+                <span>Water depth</span>
+                <b id="tank-depth">— cm</b>
+              </div>
+
+              <div class="tank-meta">
+                <span>Sensor distance</span>
+                <b id="tank-distance">— cm</b>
+              </div>
+
+            </div>
+
+          </div>
+
+          <button class="outline-button full" data-goto="water">
+            Open tank simulator
+          </button>
+
+        </div>
+
       </div>
-      <div class="panel alert-panel"><div class="panel-head"><div><h3>Current alerts</h3><p>Rule-based notifications with an explanation</p></div><span class="count-chip" id="alert-chip">0 active</span></div><div id="alert-list" class="alert-list"></div></div>
-      <div class="objective-strip"><b>Project objective</b><p>Develop a low-cost campus digital twin prototype that combines classroom occupancy and ambient-light monitoring with water-tank level monitoring, using sensor data, rule-based alerts and exploratory AI analysis to support informed campus resource management.</p></div>
+
+
+      <!-- AI MONITORING SUMMARY -->
+      <div class="panel">
+
+        <div class="panel-head">
+
+          <div>
+            <h3>Intelligent monitoring</h3>
+            <p>Machine-learning analysis overview</p>
+          </div>
+
+          <span class="sensor-chip">ML ENGINE</span>
+
+        </div>
+
+        <div class="content-grid">
+
+          <div class="ai-card" id="overview-anomaly">
+            <div class="ai-symbol">⌁</div>
+            <b>Isolation Forest</b>
+            <p>Waiting for sensor analysis.</p>
+          </div>
+
+          <div class="ai-card" id="overview-prediction">
+            <div class="ai-symbol">↗</div>
+            <b>Random Forest</b>
+            <p>Waiting for tank prediction.</p>
+          </div>
+
+        </div>
+
+        <button class="text-button" data-goto="insights">
+          Explore ML intelligence →
+        </button>
+
+      </div>
+
+
+      <div class="objective-strip">
+
+        <b>Project objective</b>
+
+        <p>
+          Develop an AI-assisted campus digital twin that integrates
+          classroom occupancy, ambient-light and water-level monitoring
+          with machine-learning-based anomaly detection and prediction
+          to support intelligent campus resource management.
+        </p>
+
+      </div>
+
     </section>
+
+
+
+    <!-- ================================= -->
+    <!-- PAGE 2: CLASSROOM MONITORING -->
+    <!-- ================================= -->
 
     <section class="page" id="page-rooms">
-      <div class="intro-row"><div><h2>Classroom monitoring</h2><p>Explore how PIR occupancy and BH1750 light readings can reveal potential lighting wastage.</p></div><span class="sensor-chip">PIR + BH1750</span></div>
-      <div class="room-layout"><div class="panel"><div class="panel-head"><div><h3>Monitored spaces</h3><p>Select a space to inspect its readings</p></div></div><div id="room-selector" class="room-selector"></div></div>
-      <div class="panel room-detail" id="room-detail"><div class="empty-state">Select a room to view its sensor readings.</div></div></div>
-      <div class="explain-card"><b>How the classroom logic works</b><div class="logic-flow"><span>PIR detects no occupancy</span><i>+</i><span>Virtual lights are ON</span><i>→</i><strong>Potential wastage alert</strong></div><p>The BH1750 measures ambient light in lux. The prototype uses a configurable illustrative threshold of 300 lux to flag low-light conditions in occupied spaces.</p></div>
+
+      <div class="intro-row">
+
+        <div>
+          <h2>Classroom monitoring</h2>
+
+          <p>
+            Monitor classroom occupancy and ambient-light
+            conditions using simulated PIR and BH1750 sensors.
+          </p>
+        </div>
+
+        <span class="sensor-chip">PIR + BH1750</span>
+
+      </div>
+
+
+      <div class="room-layout">
+
+        <div class="panel">
+
+          <div class="panel-head">
+            <div>
+              <h3>Monitored spaces</h3>
+              <p>Select a space to inspect its readings</p>
+            </div>
+          </div>
+
+          <div id="room-selector" class="room-selector"></div>
+
+        </div>
+
+
+        <div class="panel room-detail" id="room-detail">
+
+          <div class="empty-state">
+            Select a room to view its sensor readings.
+          </div>
+
+        </div>
+
+      </div>
+
+
+      <div class="explain-card">
+
+        <b>Sensor data collection</b>
+
+        <div class="logic-flow">
+          <span>PIR occupancy sensing</span>
+          <i>+</i>
+          <span>BH1750 light measurement</span>
+          <i>→</i>
+          <strong>Sensor feature extraction</strong>
+        </div>
+
+        <p>
+          Occupancy and ambient-light measurements are collected
+          as input features for machine-learning analysis.
+          The Isolation Forest model examines these patterns
+          to identify unusual sensor behaviour.
+        </p>
+
+      </div>
+
     </section>
+
+
+
+    <!-- ================================= -->
+    <!-- PAGE 3: WATER TANK -->
+    <!-- ================================= -->
 
     <section class="page" id="page-water">
-      <div class="intro-row"><div><h2>Water resource monitoring</h2><p>Simulate an ultrasonic sensor mounted above a tank and inspect the calculated water level.</p></div><span class="sensor-chip">ULTRASONIC</span></div>
-      <div class="water-layout"><div class="panel water-large"><div class="panel-head"><div><h3>Digital tank twin</h3><p>Illustrative tank: 5,000 litres · 200 cm height</p></div><span class="mini-live">SIMULATED</span></div><div class="big-tank-wrap"><div class="big-tank"><div class="big-water" id="big-water"></div><div class="water-mark mark-100">100%</div><div class="water-mark mark-50">50%</div><div class="water-mark mark-0">0%</div></div><div class="big-tank-value"><strong id="water-big-percent">—%</strong><span id="water-big-litres">— litres</span><small>Estimated water volume</small></div></div><div class="range-row"><label for="tank-slider">Adjust simulated water level</label><b id="slider-value">68%</b></div><input type="range" id="tank-slider" min="0" max="100" value="68" /><div class="range-labels"><span>Empty</span><span>Full</span></div><button class="primary-button" id="apply-tank">Apply simulated level</button></div>
-      <div class="panel"><div class="panel-head"><div><h3>Sensor calculations</h3><p>How distance becomes a level estimate</p></div></div><div class="calculation-list"><div><span>Tank height</span><b>200 cm</b></div><div><span>Water depth</span><b id="water-depth-calc">— cm</b></div><div><span>Ultrasonic distance</span><b id="water-distance-calc">— cm</b></div><div><span>Estimated volume</span><b id="water-volume-calc">— L</b></div></div><div class="formula-box"><b>Calculation</b><code>Water depth = Tank height − Sensor distance</code><code>Level % = (Water depth / Tank height) × 100</code><code>Volume ≈ Level % × Tank capacity</code></div><p class="fine-print">Volume is approximated using a uniform tank cross-section. Real tanks require calibration and suitable geometry.</p></div></div>
+
+      <div class="intro-row">
+
+        <div>
+          <h2>Water resource monitoring</h2>
+
+          <p>
+            Simulate an ultrasonic sensor mounted above a tank
+            and inspect the calculated water level.
+          </p>
+        </div>
+
+        <span class="sensor-chip">ULTRASONIC SENSOR</span>
+
+      </div>
+
+
+      <div class="water-layout">
+
+
+        <div class="panel water-large">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Digital tank twin</h3>
+              <p>Illustrative tank: 5,000 litres · 200 cm height</p>
+            </div>
+
+            <span class="mini-live">SIMULATED</span>
+
+          </div>
+
+
+          <div class="big-tank-wrap">
+
+            <div class="big-tank">
+
+              <div class="big-water" id="big-water"></div>
+
+              <div class="water-mark mark-100">100%</div>
+              <div class="water-mark mark-50">50%</div>
+              <div class="water-mark mark-0">0%</div>
+
+            </div>
+
+
+            <div class="big-tank-value">
+
+              <strong id="water-big-percent">—%</strong>
+              <span id="water-big-litres">— litres</span>
+
+              <small>Estimated water volume</small>
+
+            </div>
+
+          </div>
+
+
+          <div class="range-row">
+
+            <label for="tank-slider">
+              Adjust simulated water level
+            </label>
+
+            <b id="slider-value">68%</b>
+
+          </div>
+
+
+          <input
+            type="range"
+            id="tank-slider"
+            min="0"
+            max="100"
+            value="68"
+          />
+
+          <div class="range-labels">
+            <span>Empty</span>
+            <span>Full</span>
+          </div>
+
+
+          <button class="primary-button" id="apply-tank">
+            Apply simulated level
+          </button>
+
+        </div>
+
+
+
+        <div class="panel">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Sensor calculations</h3>
+              <p>How distance becomes a level estimate</p>
+            </div>
+
+          </div>
+
+
+          <div class="calculation-list">
+
+            <div>
+              <span>Tank height</span>
+              <b>200 cm</b>
+            </div>
+
+            <div>
+              <span>Water depth</span>
+              <b id="water-depth-calc">— cm</b>
+            </div>
+
+            <div>
+              <span>Ultrasonic distance</span>
+              <b id="water-distance-calc">— cm</b>
+            </div>
+
+            <div>
+              <span>Estimated volume</span>
+              <b id="water-volume-calc">— L</b>
+            </div>
+
+          </div>
+
+
+          <div class="formula-box">
+
+            <b>Calculation</b>
+
+            <code>Water depth = Tank height − Sensor distance</code>
+
+            <code>Level % = (Water depth / Tank height) × 100</code>
+
+            <code>Volume ≈ Level % × Tank capacity</code>
+
+          </div>
+
+
+          <p class="fine-print">
+            Volume is approximated using a uniform tank
+            cross-section. Real tanks require calibration
+            and suitable geometry.
+          </p>
+
+        </div>
+
+      </div>
+
     </section>
 
+
+
+    <!-- ================================= -->
+    <!-- PAGE 4: ML INTELLIGENCE CENTRE -->
+    <!-- ================================= -->
+
     <section class="page" id="page-insights">
-      <div class="intro-row"><div><h2>AI insights & analytics</h2><p>Understand estimated energy use, possible wastage and exploratory anomaly checks.</p></div><span class="sensor-chip">ANALYTICS</span></div>
-      <div class="metric-grid two"><div class="metric-card"><div class="metric-top"><span>Estimated daily energy</span><span class="metric-icon purple">ϟ</span></div><strong id="analytics-kwh">—</strong><small>Based on configured light loads and 8 hours</small></div><div class="metric-card"><div class="metric-top"><span>Potential daily lighting waste</span><span class="metric-icon amber">!</span></div><strong id="analytics-waste">—</strong><small id="analytics-waste-cost">—</small></div></div>
-      <div class="content-grid"><div class="panel"><div class="panel-head"><div><h3>Room energy estimate</h3><p>Illustrative connected lighting load</p></div></div><div id="energy-bars" class="energy-bars"></div></div><div class="panel"><div class="panel-head"><div><h3>Anomaly demonstration</h3><p>Exploratory sensor check</p></div></div><div id="anomaly-card" class="ai-card"><div class="ai-symbol">⌁</div><b>Checking recent readings…</b><p>Collecting simulated data.</p></div><div class="ai-note">This starter uses a transparent threshold-based anomaly check. It is not a trained or validated ML model.</div></div></div>
-      <div class="panel"><div class="panel-head"><div><h3>Water-level prediction status</h3><p>What the prototype can responsibly report</p></div></div><div id="prediction-card" class="prediction-card"></div></div>
-      <div class="panel"><div class="panel-head"><div><h3>Recent event history</h3><p>Recorded rule-based events</p></div></div><div id="event-history" class="event-history"></div></div>
-      <div class="objective-strip"><b>Energy estimate formula</b><p>Energy (kWh) = Lighting power (W) × Operating hours ÷ 1,000. Estimated cost = Energy × Tariff. Values use illustrative loads and are not actual utility-meter readings.</p></div>
+
+      <div class="intro-row">
+
+        <div>
+          <h2>ML Intelligence Centre</h2>
+
+          <p>
+            Analyse simulated campus sensor data using
+            Isolation Forest and Random Forest algorithms.
+          </p>
+        </div>
+
+        <span class="sensor-chip">AI ENGINE ACTIVE</span>
+
+      </div>
+
+
+      <!-- MODEL STATUS CARDS -->
+      <div class="metric-grid two">
+
+        <div class="metric-card">
+
+          <div class="metric-top">
+            <span>Isolation Forest</span>
+            <span class="metric-icon blue">IF</span>
+          </div>
+
+          <strong id="anomaly-status">Collecting</strong>
+
+          <small id="anomaly-summary">
+            Analysing sensor patterns
+          </small>
+
+        </div>
+
+
+        <div class="metric-card">
+
+          <div class="metric-top">
+            <span>Random Forest Regressor</span>
+            <span class="metric-icon purple">RF</span>
+          </div>
+
+          <strong id="predicted-level">—</strong>
+
+          <small id="prediction-trend">
+            Waiting for history
+          </small>
+
+        </div>
+
+      </div>
+
+
+
+      <!-- ML ALGORITHM EXPLANATION -->
+      <div class="content-grid">
+
+        <div class="panel">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Isolation Forest</h3>
+              <p>Unsupervised anomaly detection</p>
+            </div>
+
+            <span class="sensor-chip">MODEL 01</span>
+
+          </div>
+
+
+          <div class="model-description">
+
+            <p>
+              Isolation Forest identifies unusual sensor patterns
+              by isolating observations that differ from the
+              learned normal data distribution.
+            </p>
+
+            <div class="logic-flow">
+              <span>Sensor features</span>
+              <i>→</i>
+              <span>Isolation trees</span>
+              <i>→</i>
+              <strong>Anomaly score</strong>
+            </div>
+
+          </div>
+
+
+          <div id="anomaly-card" class="ai-card">
+
+            <div class="ai-symbol">⌁</div>
+
+            <b>Analysing sensor data</b>
+
+            <p>Waiting for model results.</p>
+
+          </div>
+
+
+          <div class="chart-heading">
+            <b>Sensor anomaly visualisation</b>
+            <small>Lux readings and model classification</small>
+          </div>
+
+
+          <div class="chart-area">
+            <canvas id="anomaly-chart"></canvas>
+          </div>
+
+
+          <div class="fine-print">
+            Anomaly classifications will be generated by the
+            Isolation Forest model using the latest sensor readings.
+          </div>
+
+        </div>
+
+
+
+        <!-- RANDOM FOREST -->
+        <div class="panel">
+
+          <div class="panel-head">
+
+            <div>
+              <h3>Random Forest Regressor</h3>
+              <p>Predictive water-level analysis</p>
+            </div>
+
+            <span class="sensor-chip">MODEL 02</span>
+
+          </div>
+
+
+          <div class="model-description">
+
+            <p>
+              Random Forest uses historical tank-level patterns
+              to estimate the next water-level reading.
+            </p>
+
+            <div class="logic-flow">
+              <span>Historical levels</span>
+              <i>→</i>
+              <span>Decision trees</span>
+              <i>→</i>
+              <strong>Predicted level</strong>
+            </div>
+
+          </div>
+
+
+          <div id="prediction-card" class="prediction-card">
+
+            <b>Waiting for prediction</b>
+
+            <p>
+              Collecting historical tank readings.
+            </p>
+
+          </div>
+
+
+          <div class="chart-heading">
+            <b>Actual versus predicted tank level</b>
+            <small>Historical readings and next-level estimate</small>
+          </div>
+
+
+          <div class="chart-area">
+            <canvas id="prediction-chart"></canvas>
+          </div>
+
+
+          <div class="fine-print">
+            Predictions are exploratory and trained on
+            synthetic water-level trajectories.
+          </div>
+
+        </div>
+
+      </div>
+
+
+
+      <!-- ENERGY ANALYTICS -->
+      <div class="panel">
+
+        <div class="panel-head">
+
+          <div>
+            <h3>Campus energy analytics</h3>
+            <p>Supporting mathematical resource estimates</p>
+          </div>
+
+          <span class="sensor-chip">ENERGY</span>
+
+        </div>
+
+
+        <div class="metric-grid two">
+
+          <div class="metric-card">
+
+            <div class="metric-top">
+              <span>Estimated daily energy</span>
+              <span class="metric-icon purple">ϟ</span>
+            </div>
+
+            <strong id="analytics-kwh">—</strong>
+
+            <small>Based on configured room loads</small>
+
+          </div>
+
+
+          <div class="metric-card">
+
+            <div class="metric-top">
+              <span>Estimated lighting waste</span>
+              <span class="metric-icon amber">W</span>
+            </div>
+
+            <strong id="analytics-waste">—</strong>
+
+            <small id="analytics-waste-cost">—</small>
+
+          </div>
+
+        </div>
+
+
+        <div class="chart-heading">
+          <b>Room-wise connected lighting load</b>
+        </div>
+
+        <div id="energy-bars" class="energy-bars"></div>
+
+        <p class="fine-print">
+          Energy and cost are mathematical estimates, not
+          machine-learning predictions or actual meter readings.
+        </p>
+
+      </div>
+
+
+
+      <!-- MODEL HISTORY -->
+      <div class="panel">
+
+        <div class="panel-head">
+
+          <div>
+            <h3>ML analysis history</h3>
+            <p>Recent anomaly detection results</p>
+          </div>
+
+        </div>
+
+        <div id="event-history" class="event-history">
+
+          <div class="empty-note">
+            Waiting for ML analysis results.
+          </div>
+
+        </div>
+
+      </div>
+
+
+
+      <!-- ARCHITECTURE -->
+      <div class="objective-strip">
+
+        <b>Machine-learning architecture</b>
+
+        <p>
+          Sensor data is stored in SQLite. Isolation Forest
+          performs unsupervised anomaly detection on room
+          sensor features. Random Forest Regression estimates
+          future water levels using historical tank readings.
+          Both models currently use synthetic training data
+          and require validation using real ESP32 sensor data.
+        </p>
+
+      </div>
+
     </section>
-    <footer>AWAAZTWIN · Academic prototype · Simulated sensor data</footer>
+
+
+    <!-- FOOTER -->
+    <footer>
+      AURA-TWIN · AI CAMPUS DIGITAL TWIN · ACADEMIC PROTOTYPE
+      · SIMULATED SENSOR DATA
+    </footer>
+
   </main>
+
 </div>
+
+
+<!-- TOAST NOTIFICATION -->
+<div id="toast"></div>
+
+
+<!-- JAVASCRIPT -->
 <script src="/static/app.js"></script>
+
 </body>
 </html>
