@@ -23,7 +23,6 @@ A simulation-first prototype for a campus with 3 classrooms, 2 labs and one wate
    ```powershell
    python -m uvicorn backend.main:app --reload
    ```
-5. Open http://127.0.0.1:8000
 
 ## Run on macOS/Linux
 
