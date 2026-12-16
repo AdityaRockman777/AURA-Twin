@@ -125,17 +125,31 @@ def generate_classroom_training_data(
 
         if actual_occupied:
 
+            # PIR usually detects movement in occupied rooms.
             pir = int(
                 rng.random() < 0.92
             )
 
+            # Occupied rooms can have varying light levels.
+            lux = (
+                rng.uniform(80, 450)
+                if rng.random() < 0.70
+                else rng.uniform(300, 1000)
+            )
+
         else:
 
+            # Occasional false PIR detections.
             pir = int(
                 rng.random() < 0.04
             )
 
-        lux = rng.uniform(10, 1200)
+            # Empty rooms can also have varying daylight.
+            lux = (
+                rng.uniform(10, 250)
+                if rng.random() < 0.20
+                else rng.uniform(250, 1200)
+            )
 
         features = get_classroom_features(
             pir,
@@ -496,18 +510,6 @@ def calculate_trend_prediction(history):
 
 # ==========================================================
 # 7. WATER LEVEL ALERTS
-#
-# ACTUAL SENSOR ALERTS:
-#   Critical low: <=20%
-#   Warning low: <=25%
-#   Warning high: >=85%
-#   Critical high: >=90%
-#
-# PREDICTIVE ML ALERTS:
-#   Warning low: <=25%
-#   Critical low: <=20%
-#   Warning high: >=80%
-#   Critical high: >=90%
 # ==========================================================
 
 def calculate_water_risk(
@@ -530,10 +532,6 @@ def calculate_water_risk(
     if len(history) >= 2:
         sudden_change = history[-1] - history[-2]
 
-    # ------------------------------------------------------
-    # 1. ACTUAL SENSOR: CRITICAL LOW
-    # ------------------------------------------------------
-
     if current <= LOW_WATER_CRITICAL:
 
         return {
@@ -544,10 +542,6 @@ def calculate_water_risk(
             "message": "RED ALERT: Actual water level is at or below 20%."
         }
 
-    # ------------------------------------------------------
-    # 2. ACTUAL SENSOR: CRITICAL HIGH
-    # ------------------------------------------------------
-
     if current >= HIGH_WATER_CRITICAL:
 
         return {
@@ -557,10 +551,6 @@ def calculate_water_risk(
             "alert_source": "actual",
             "message": "RED ALERT: Actual water level is at or above 90%."
         }
-
-    # ------------------------------------------------------
-    # 3. PREDICTED LEVEL: CRITICAL LOW
-    # ------------------------------------------------------
 
     if (
         predicted is not None
@@ -578,10 +568,6 @@ def calculate_water_risk(
             )
         }
 
-    # ------------------------------------------------------
-    # 4. PREDICTED LEVEL: CRITICAL HIGH
-    # ------------------------------------------------------
-
     if (
         predicted is not None
         and predicted >= PREDICTED_HIGH_WATER_CRITICAL
@@ -598,10 +584,6 @@ def calculate_water_risk(
             )
         }
 
-    # ------------------------------------------------------
-    # 5. SUDDEN WATER DROP
-    # ------------------------------------------------------
-
     if sudden_change <= -SUDDEN_WATER_DROP_THRESHOLD:
 
         return {
@@ -615,10 +597,6 @@ def calculate_water_risk(
             )
         }
 
-    # ------------------------------------------------------
-    # 6. SUDDEN WATER RISE
-    # ------------------------------------------------------
-
     if sudden_change >= SUDDEN_WATER_CHANGE_THRESHOLD:
 
         return {
@@ -631,10 +609,6 @@ def calculate_water_risk(
             )
         }
 
-    # ------------------------------------------------------
-    # 7. ACTUAL SENSOR: LOW WARNING
-    # ------------------------------------------------------
-
     if current <= LOW_WATER_WARNING:
 
         return {
@@ -645,10 +619,6 @@ def calculate_water_risk(
             "message": "WARNING: Actual water level is approaching 20%."
         }
 
-    # ------------------------------------------------------
-    # 8. ACTUAL SENSOR: HIGH WARNING
-    # ------------------------------------------------------
-
     if current >= HIGH_WATER_WARNING:
 
         return {
@@ -658,10 +628,6 @@ def calculate_water_risk(
             "alert_source": "actual",
             "message": "WARNING: Actual water level is approaching overfill."
         }
-
-    # ------------------------------------------------------
-    # 9. PREDICTED LEVEL: LOW WARNING
-    # ------------------------------------------------------
 
     if (
         predicted is not None
@@ -679,10 +645,6 @@ def calculate_water_risk(
             )
         }
 
-    # ------------------------------------------------------
-    # 10. PREDICTED LEVEL: HIGH WARNING
-    # ------------------------------------------------------
-
     if (
         predicted is not None
         and predicted >= PREDICTED_HIGH_WATER_WARNING
@@ -698,10 +660,6 @@ def calculate_water_risk(
                 f"to {predicted:.1f}% within 1 minute."
             )
         }
-
-    # ------------------------------------------------------
-    # 11. NORMAL
-    # ------------------------------------------------------
 
     return {
         "status": "normal",
@@ -779,7 +737,6 @@ def predict_tank_level(
         change_per_minute
     ) = calculate_trend_prediction(history)
 
-    # Check latest actual water-level movement.
     latest_change = history[-1] - history[-2]
 
     # Falling water must not produce an increasing forecast.
@@ -832,7 +789,7 @@ def predict_tank_level(
         forecast_gap > DISPARITY_THRESHOLD
     )
 
-    # Check BOTH actual and predicted water levels.
+    # Check both actual and predicted water levels.
     water_risk = calculate_water_risk(
         current,
         change_per_minute,

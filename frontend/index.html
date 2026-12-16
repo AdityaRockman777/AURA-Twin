@@ -38,8 +38,8 @@
 
     <div class="sidebar-bottom">
       <span class="live-dot"></span>
-      Simulation environment
-      <small>All sensor values are simulated</small>
+      <span id="hardware-status">Simulation mode</span>
+      <small>Hardware and simulated sensor readings</small>
     </div>
   </aside>
 
@@ -51,7 +51,7 @@
         <h1 id="page-title">Campus overview</h1>
       </div>
       <div class="top-right">
-        <span class="simulation-pill"><i></i> SIMULATION MODE</span>
+        <span class="simulation-pill"><i></i> HYBRID MONITORING</span>
         <span class="clock" id="clock">--:--:--</span>
       </div>
     </header>
@@ -79,7 +79,7 @@
       <div class="section-heading">
         <div>
           <h3>Campus at a glance</h3>
-          <p>Latest simulated sensor snapshot</p>
+          <p>Latest hardware and simulated sensor snapshot</p>
         </div>
         <span class="updated" id="updated">Waiting for readings…</span>
       </div>
@@ -122,7 +122,7 @@
         <div class="panel">
           <div class="panel-head">
             <div><h3>Water tank</h3><p>Ultrasonic level estimate</p></div>
-            <span class="mini-live">LIVE</span>
+            <span class="mini-live" id="overview-water-source">SIMULATED</span>
           </div>
           <div class="tank-summary">
             <div class="tank-visual">
@@ -136,7 +136,7 @@
               <div class="tank-meta"><span>Sensor distance</span><b id="tank-distance">— cm</b></div>
             </div>
           </div>
-          <button class="outline-button full" data-goto="water">Open tank simulator</button>
+          <button class="outline-button full" data-goto="water">Open water monitoring</button>
         </div>
       </div>
 
@@ -176,9 +176,9 @@
       <div class="intro-row">
         <div>
           <h2>Classroom monitoring</h2>
-          <p>Monitor classroom occupancy and ambient-light conditions using simulated PIR and BH1750 sensors.</p>
+          <p>Monitor classroom occupancy and ambient-light conditions using hardware and simulated sensor readings.</p>
         </div>
-        <span class="sensor-chip">PIR + BH1750</span>
+        <span class="sensor-chip">PIR + LDR</span>
       </div>
 
       <div class="room-layout">
@@ -197,14 +197,16 @@
         <b>ML-based classroom occupancy and lighting</b>
         <div class="logic-flow">
           <span>PIR occupancy sensing</span><i>+</i>
-          <span>BH1750 light measurement</span><i>→</i>
+          <span>Light measurement</span><i>→</i>
           <strong>ML occupancy prediction</strong>
         </div>
         <p>
-          The Random Forest classifier analyses simulated PIR and
+          The Random Forest classifier analyses occupancy and
           ambient-light readings to predict whether a classroom is occupied.
           The predicted occupancy and measured light level are then used
           to recommend whether classroom lights should be ON or OFF.
+          Hardware LDR readings are displayed as raw ADC values until
+          sensor calibration is completed.
         </p>
       </div>
     </section>
@@ -214,7 +216,7 @@
       <div class="intro-row">
         <div>
           <h2>Water resource monitoring</h2>
-          <p>Simulate an ultrasonic sensor mounted above a tank and inspect the calculated water level.</p>
+          <p>Monitor the ultrasonic sensor mounted above the tank and inspect the calculated water level.</p>
         </div>
         <span class="sensor-chip">ULTRASONIC SENSOR</span>
       </div>
@@ -223,7 +225,7 @@
         <div class="panel water-large">
           <div class="panel-head">
             <div><h3>Digital tank twin</h3><p>Illustrative tank: 5,000 litres · 200 cm height</p></div>
-            <span class="mini-live">SIMULATED</span>
+            <span class="mini-live" id="water-page-source">SIMULATED</span>
           </div>
 
           <div class="big-tank-wrap">
@@ -271,7 +273,7 @@
 
       <div class="panel water-modes-panel">
         <div class="panel-head">
-          <div><h3>Water consumption simulator</h3><p>Change the tank behaviour to demonstrate predictive monitoring</p></div>
+          <div><h3>Water consumption simulator</h3><p>Change simulated tank behaviour to demonstrate predictive monitoring</p></div>
           <span class="sensor-chip">SIMULATION CONTROL</span>
         </div>
         <label for="water-mode">Select water behaviour</label>
@@ -332,11 +334,11 @@
           <div class="model-description">
             <p>
               The Random Forest classifier predicts classroom occupancy
-              from simulated PIR readings and ambient-light measurements.
+              from PIR readings and ambient-light measurements.
               It also provides a lighting recommendation.
             </p>
             <div class="logic-flow">
-              <span>PIR + Lux</span><i>→</i>
+              <span>PIR + Light</span><i>→</i>
               <span>Random Forest</span><i>→</i>
               <strong>Occupancy prediction</strong>
             </div>
@@ -445,17 +447,17 @@
         <b>Machine-learning architecture</b>
         <p>
           Sensor data is stored in SQLite. A Random Forest classifier
-          predicts classroom occupancy using simulated PIR and ambient-light
+          predicts classroom occupancy using PIR and ambient-light
           readings. Its output is used to recommend classroom lighting.
           A separate Random Forest regressor estimates future water levels
           using historical tank readings. Both models currently use
           synthetic training data and require validation using real
-          ESP32 sensor data.
+          sensor data.
         </p>
       </div>
     </section>
 
-    <footer>AURA-TWIN · AI CAMPUS DIGITAL TWIN · ACADEMIC PROTOTYPE · SIMULATED SENSOR DATA</footer>
+    <footer>AURA-TWIN · AI CAMPUS DIGITAL TWIN · ACADEMIC PROTOTYPE · HARDWARE + SIMULATION</footer>
   </main>
 </div>
 

@@ -34,7 +34,8 @@ def init_db():
                 lux REAL,
                 lights_on INTEGER,
                 tank_percent REAL,
-                tank_litres REAL
+                tank_litres REAL,
+                source TEXT DEFAULT 'simulation'
             )
         """)
 
@@ -60,6 +61,20 @@ def init_db():
             )
         """)
 
+        # Safely migrate existing classroom databases.
+        columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(readings)"
+            ).fetchall()
+        }
+
+        if "source" not in columns:
+            conn.execute("""
+                ALTER TABLE readings
+                ADD COLUMN source TEXT DEFAULT 'simulation'
+            """)
+
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_water_timestamp
             ON water_readings(timestamp)
@@ -79,7 +94,8 @@ def save_reading(
     room,
     tank_percent=None,
     tank_litres=None,
-    timestamp=None
+    timestamp=None,
+    source="simulation"
 ):
 
     with connect() as conn:
@@ -93,9 +109,10 @@ def save_reading(
                 lux,
                 lights_on,
                 tank_percent,
-                tank_litres
+                tank_litres,
+                source
             )
-            VALUES(?,?,?,?,?,?,?)
+            VALUES(?,?,?,?,?,?,?,?)
             """,
             (
                 timestamp or datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -104,7 +121,8 @@ def save_reading(
                 float(room["lux"]),
                 int(room["lights_on"]),
                 tank_percent,
-                tank_litres
+                tank_litres,
+                source
             )
         )
 
@@ -193,7 +211,7 @@ def recent_readings(limit=500):
         rows = conn.execute(
             """
             SELECT timestamp, room_id, occupied, lux, lights_on,
-                   tank_percent, tank_litres
+                   tank_percent, tank_litres, source
             FROM (
                 SELECT *
                 FROM readings
@@ -250,4 +268,5 @@ def water_reading_count():
         ).fetchone()
 
         return row["total"]
+
 

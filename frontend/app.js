@@ -89,6 +89,84 @@ function getTankValue(tank, keys, fallback = 0) {
   return fallback;
 }
 
+function getSourceLabel(source) {
+  return source === "hardware" ? "LIVE HARDWARE" : "SIMULATION";
+}
+
+
+// ==========================================================
+// HARDWARE SOURCE INDICATORS
+// ==========================================================
+
+function renderHardwareStatus(state) {
+  const hardware = state.hardware || {};
+  const rooms = state.rooms || [];
+  const tank = state.tank || {};
+
+  const c1 = rooms.find(room => room.id === "C1");
+
+  const c1Live = c1?.source === "hardware";
+  const waterLive = tank.source === "hardware";
+
+  const indicators = [
+    {
+      id: "overview-water-source",
+      live: waterLive,
+      liveText: "LIVE",
+      simulationText: "SIMULATED"
+    },
+    {
+      id: "water-page-source",
+      live: waterLive,
+      liveText: "LIVE HARDWARE",
+      simulationText: "SIMULATED"
+    },
+    {
+      id: "overview-room-source",
+      live: c1Live,
+      liveText: "LIVE",
+      simulationText: "SIMULATED"
+    },
+    {
+      id: "room-page-source",
+      live: c1Live,
+      liveText: "LIVE HARDWARE",
+      simulationText: "SIMULATED"
+    }
+  ];
+
+  indicators.forEach(item => {
+    const element = $(item.id);
+
+    if (element) {
+      element.textContent = item.live
+        ? item.liveText
+        : item.simulationText;
+    }
+  });
+
+  if ($("hardware-status")) {
+    $("hardware-status").textContent =
+      c1Live || waterLive
+        ? "Hardware connected"
+        : "Simulation mode";
+  }
+
+  if ($("hardware-classroom-status")) {
+    $("hardware-classroom-status").textContent =
+      hardware.classroom_source === "hardware"
+        ? "Live hardware"
+        : "Simulation";
+  }
+
+  if ($("hardware-water-status")) {
+    $("hardware-water-status").textContent =
+      hardware.water_source === "hardware"
+        ? "Live hardware"
+        : "Simulation";
+  }
+}
+
 
 // ==========================================================
 // MAIN DASHBOARD
@@ -144,6 +222,7 @@ function render(state) {
       `Updated ${new Date().toLocaleTimeString("en-IN")}`;
   }
 
+  renderHardwareStatus(state);
   renderRoomOverview(rooms);
   renderRoomControls(rooms);
   renderWater(tank);
@@ -162,7 +241,13 @@ function renderRoomOverview(rooms) {
   container.innerHTML = rooms.map(room => {
     const occupied = Boolean(room.occupied);
     const lights = Boolean(room.lights_on);
-    const lux = Number(room.lux ?? 0);
+    const hardware = room.source === "hardware";
+
+    const hardwareData = currentState?.hardware || {};
+
+    const sensorText = hardware && room.id === "C1"
+      ? `PIR ${occupied ? "DETECTED" : "NO MOTION"} · LDR ADC ${hardwareData.ldr_raw ?? "—"}`
+      : `${fmt(room.lux, 0)} lux`;
 
     return `
       <div class="room-row">
@@ -170,8 +255,9 @@ function renderRoomOverview(rooms) {
           <strong>${room.name || room.id}</strong>
           <span class="room-sub">
             ${occupied ? "Occupied" : "Unoccupied"}
-            · ${fmt(lux, 0)} lux
+            · ${sensorText}
             · Lights ${lights ? "ON" : "OFF"}
+            · ${getSourceLabel(room.source)}
           </span>
         </div>
 
@@ -185,8 +271,7 @@ function renderRoomOverview(rooms) {
 
 
 // ==========================================================
-// ROOM SIMULATION CONTROLS
-// Automatic lighting behaviour retained.
+// ROOM MONITORING AND SIMULATION CONTROLS
 // ==========================================================
 
 function renderRoomControls(rooms) {
@@ -208,6 +293,7 @@ function renderRoomControls(rooms) {
       <small>
         ${room.occupied ? "Occupied" : "Unoccupied"}
         · ${fmt(room.lux, 0)} lux
+        · ${getSourceLabel(room.source)}
       </small>
     </button>
   `).join("");
@@ -222,21 +308,49 @@ function renderRoomControls(rooms) {
   const room = rooms.find(item => item.id === selectedRoom);
   if (!room) return;
 
-  const decision = getLightingDecision(
-    Boolean(room.occupied),
-    Number(room.lux)
-  );
+  const hardware = room.source === "hardware";
+  const hardwareData = currentState?.hardware || {};
 
   const currentLux = Number(room.lux ?? 0);
+
+  const decision = getLightingDecision(
+    Boolean(room.occupied),
+    currentLux
+  );
+
+  const sensorDisplay = hardware && room.id === "C1"
+    ? `
+      <div class="room-detail-stat">
+        <span>PIR motion sensor</span>
+        <b>${room.occupied ? "Motion detected" : "No motion"}</b>
+      </div>
+
+      <div class="room-detail-stat">
+        <span>LDR raw ADC</span>
+        <b>${hardwareData.ldr_raw ?? "—"} / 1023</b>
+      </div>
+    `
+    : `
+      <div class="room-detail-stat">
+        <span>Ambient light</span>
+        <b>${fmt(currentLux, 1)} lux</b>
+      </div>
+    `;
 
   detail.innerHTML = `
     <div class="panel-head">
       <div>
         <h3>${room.name || room.id}</h3>
-        <p>Live simulated sensor readings</p>
+        <p>
+          ${hardware
+            ? "Live hardware readings"
+            : "Live simulated sensor readings"}
+        </p>
       </div>
 
-      <span class="sensor-chip">${room.id}</span>
+      <span class="sensor-chip">
+        ${getSourceLabel(room.source)}
+      </span>
     </div>
 
     <div class="room-detail-grid">
@@ -245,10 +359,7 @@ function renderRoomControls(rooms) {
         <b>${room.occupied ? "Occupied" : "Unoccupied"}</b>
       </div>
 
-      <div class="room-detail-stat">
-        <span>BH1750 light level</span>
-        <b>${fmt(currentLux, 1)} lux</b>
-      </div>
+      ${sensorDisplay}
 
       <div class="room-detail-stat">
         <span>Automatic lighting</span>
@@ -262,45 +373,58 @@ function renderRoomControls(rooms) {
     </div>
 
     <div class="room-controls">
-      <b>Simulation controls</b>
+      <b>${hardware ? "Hardware monitoring" : "Simulation controls"}</b>
 
-      <div class="control-row">
-        <label for="room-occupied">
-          Occupancy detected
-          <input
-            type="checkbox"
-            id="room-occupied"
-            ${room.occupied ? "checked" : ""}
-          >
-        </label>
-      </div>
+      ${
+        hardware
+          ? `
+            <p>
+              Live sensor data is being received.
+              Simulation controls are disabled while hardware is connected.
+            </p>
+          `
+          : `
+            <div class="control-row">
+              <label for="room-occupied">
+                Occupancy detected
+                <input
+                  type="checkbox"
+                  id="room-occupied"
+                  ${room.occupied ? "checked" : ""}
+                >
+              </label>
+            </div>
 
-      <div class="control-row">
-        <label for="room-lux">
-          Ambient light
-          <b id="room-lux-value">${fmt(currentLux, 0)} lux</b>
-        </label>
+            <div class="control-row">
+              <label for="room-lux">
+                Ambient light
+                <b id="room-lux-value">${fmt(currentLux, 0)} lux</b>
+              </label>
 
-        <input
-          type="range"
-          id="room-lux"
-          min="0"
-          max="1000"
-          step="5"
-          value="${currentLux}"
-        >
-      </div>
+              <input
+                type="range"
+                id="room-lux"
+                min="0"
+                max="1000"
+                step="5"
+                value="${currentLux}"
+              >
+            </div>
 
-      <div id="room-preview" class="prediction-card">
-        <b>Automatic lighting preview</b>
-        <p>${decision.description}</p>
-      </div>
+            <div id="room-preview" class="prediction-card">
+              <b>Automatic lighting preview</b>
+              <p>${decision.description}</p>
+            </div>
 
-      <button class="primary-button" id="apply-room">
-        Apply room simulation
-      </button>
+            <button class="primary-button" id="apply-room">
+              Apply room simulation
+            </button>
+          `
+      }
     </div>
   `;
+
+  if (hardware) return;
 
   const occupiedInput = $("room-occupied");
   const luxInput = $("room-lux");
@@ -336,6 +460,7 @@ function renderRoomControls(rooms) {
 
       showToast(`${room.name || room.id} simulation updated.`);
       await refresh(false);
+
     } catch (error) {
       showToast(error.message);
     }
@@ -372,7 +497,6 @@ function getLightingDecision(occupied, lux) {
 
 // ==========================================================
 // WATER MONITORING
-// UNCHANGED
 // ==========================================================
 
 function renderWater(tank) {
@@ -400,6 +524,25 @@ function renderWater(tank) {
     "sensor_distance_cm"
   ]);
 
+  const hardwareConnected = tank.source === "hardware";
+  const sourceLabel = getSourceLabel(tank.source);
+
+  // Update hardware/simulation indicators.
+  const overviewSource = $("overview-water-source");
+  const waterPageSource = $("water-page-source");
+
+  if (overviewSource) {
+    overviewSource.textContent = hardwareConnected
+      ? "LIVE"
+      : "SIMULATED";
+  }
+
+  if (waterPageSource) {
+    waterPageSource.textContent = hardwareConnected
+      ? "LIVE HARDWARE"
+      : "SIMULATED";
+  }
+
   ["tank-water", "big-water"].forEach(id => {
     if ($(id)) {
       $(id).style.height = `${percent}%`;
@@ -415,7 +558,8 @@ function renderWater(tank) {
   }
 
   if ($("water-big-litres")) {
-    $("water-big-litres").textContent = `${fmt(litres, 0)} litres`;
+    $("water-big-litres").textContent =
+      `${fmt(litres, 0)} litres · ${sourceLabel}`;
   }
 
   if ($("tank-litres-side")) {
@@ -442,12 +586,21 @@ function renderWater(tank) {
     $("water-volume-calc").textContent = `${fmt(litres, 0)} L`;
   }
 
-  if ($("tank-slider") && document.activeElement !== $("tank-slider")) {
-    $("tank-slider").value = percent;
+  // Prevent manual simulation changes while physical hardware is active.
+  if ($("tank-slider")) {
+    $("tank-slider").disabled = hardwareConnected;
 
-    if ($("slider-value")) {
-      $("slider-value").textContent = `${fmt(percent, 0)}%`;
+    if (document.activeElement !== $("tank-slider")) {
+      $("tank-slider").value = percent;
+
+      if ($("slider-value")) {
+        $("slider-value").textContent = `${fmt(percent, 0)}%`;
+      }
     }
+  }
+
+  if ($("apply-tank")) {
+    $("apply-tank").disabled = hardwareConnected;
   }
 }
 
@@ -484,6 +637,11 @@ if ($("tank-slider")) {
 if ($("apply-tank")) {
   $("apply-tank").addEventListener("click", async () => {
     try {
+      if (currentState?.tank?.source === "hardware") {
+        showToast("Tank simulation is disabled while hardware is connected.");
+        return;
+      }
+
       const percent = Number($("tank-slider").value);
 
       await api("/api/tank", {
@@ -493,6 +651,7 @@ if ($("apply-tank")) {
 
       showToast("Simulated tank level updated.");
       await refresh(false);
+
     } catch (error) {
       showToast(error.message);
     }
@@ -512,6 +671,7 @@ if ($("water-mode")) {
       );
 
       await refresh(false);
+
     } catch (error) {
       showToast(error.message);
     }
@@ -521,16 +681,6 @@ if ($("water-mode")) {
 
 // ==========================================================
 // CLASSROOM LIGHT-WASTAGE STATUS
-//
-// GREEN = occupied AND ambient light is low (lights justified)
-// RED   = lights are wastage:
-//           - no occupancy (irrespective of lux), or
-//           - occupied but lux is high
-// AMBER = waiting for data
-//
-// The decision comes from the backend recommendation
-// (recommended_lights_on), so the lux threshold is only
-// defined once, in rules_ml.py (LUX_THRESHOLD).
 // ==========================================================
 
 function getRoomDisplay(sample) {
@@ -604,7 +754,6 @@ function renderAnomalyCircles(samples) {
 
 // ==========================================================
 // ML INTELLIGENCE CENTRE
-// Classroom occupancy ML + water prediction
 // ==========================================================
 
 function renderML(ai) {
@@ -823,15 +972,7 @@ function renderAnomalyList(rooms, flaggedRooms, samples) {
 
 
 // ==========================================================
-// WATER LEVEL RED ALERT / WARNING
-//
-// RED ALERT: level at or below 20%, or at or above 90%
-// WARNING:   huge sudden drop between two readings
-//            (also: approaching 20% / 90%)
-//
-// Data comes from prediction.water_risk (rules_ml.py).
-// A toast is shown only when the alert type changes, so it
-// does not repeat on every 5-second refresh.
+// WATER LEVEL ALERTS
 // ==========================================================
 
 function notifyWaterRisk(risk) {
@@ -849,7 +990,6 @@ function notifyWaterRisk(risk) {
 
 // ==========================================================
 // WATER PREDICTION CARDS
-// Prediction display unchanged; water alert block added.
 // ==========================================================
 
 function renderPredictionCards(prediction) {
@@ -912,7 +1052,6 @@ function renderPredictionCards(prediction) {
 
 // ==========================================================
 // WATER PREDICTION GRAPH
-// UNCHANGED
 // ==========================================================
 
 function drawPredictionChart(history, prediction) {
@@ -1102,7 +1241,6 @@ function renderEventHistory(events, samples) {
 
 // ==========================================================
 // ENERGY ANALYTICS
-// UNCHANGED
 // ==========================================================
 
 async function loadInsights() {
@@ -1237,3 +1375,5 @@ async function refresh(tick = false) {
 refresh(false);
 
 setInterval(() => refresh(true), 5000);
+
+

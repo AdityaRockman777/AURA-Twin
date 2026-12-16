@@ -1,20 +1,23 @@
 
 
+from datetime import datetime
+
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pathlib import Path
 
 from . import database
-from .schemas import RoomControls, TankControls
+from .schemas import RoomControls, TankControls, HardwareReading
 from . import simulator
 from .rules_ml import energy_summary, ml_insights
+
 
 BASE = Path(__file__).resolve().parent.parent
 
 app = FastAPI(
     title="AURA-Twin API",
-    version="2.2.0"
+    version="2.4.0"
 )
 
 
@@ -24,29 +27,43 @@ app = FastAPI(
 
 @app.on_event("startup")
 def startup():
+
     database.init_db()
+
     record_snapshot()
 
 
-def record_snapshot(record_water=True):
-    state = simulator.snapshot()
+def record_snapshot(record_water=True, state=None):
 
-    # Save classroom readings.
+    if state is None:
+        state = simulator.snapshot()
+
+    # Save classroom readings with their actual source.
     for room in state["rooms"]:
+
+        # Hardware C1 readings are saved by the hardware endpoint.
+        # Avoid saving duplicate C1 readings during simulation ticks.
+        if room["id"] == "C1" and room.get("source") == "hardware":
+            continue
+
         database.save_reading(
             room,
             state["tank"]["percent"],
             state["tank"]["litres"],
-            timestamp=state["timestamp"]
+            timestamp=state["timestamp"],
+            source=room.get("source", "simulation")
         )
 
-    # Save one dedicated water reading when required.
-    if record_water:
+    # Save simulated water history only when simulation is active.
+    if record_water and state["tank"]["source"] == "simulation":
+
         database.save_water_reading(
             state["tank"],
             timestamp=state["timestamp"],
             source="simulation"
         )
+
+    return state
 
 
 # ==========================================================
@@ -55,6 +72,7 @@ def record_snapshot(record_water=True):
 
 @app.get("/api/state")
 def get_state():
+
     state = simulator.snapshot()
 
     return {
@@ -69,13 +87,71 @@ def get_state():
 
 @app.post("/api/tick")
 def tick():
+
     state = simulator.tick()
 
-    record_snapshot(record_water=True)
+    record_snapshot(
+        record_water=True,
+        state=state
+    )
 
     return {
         **state,
         "energy": energy_summary(state["rooms"])
+    }
+
+
+# ==========================================================
+# ARDUINO HARDWARE READING
+# ==========================================================
+
+@app.post("/api/hardware-reading")
+def hardware_reading(reading: HardwareReading):
+
+    timestamp = datetime.now().astimezone().isoformat(
+        timespec="seconds"
+    )
+
+    try:
+
+        result = simulator.update_hardware_reading(
+            motion=reading.motion,
+            ldr_raw=reading.ldr_raw,
+            distance_cm=reading.distance_cm
+        )
+
+    except (ValueError, TypeError) as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    # Save the physical C1 classroom reading.
+    state = simulator.snapshot()
+
+    database.save_reading(
+        result["room"],
+        state["tank"]["percent"],
+        state["tank"]["litres"],
+        timestamp=timestamp,
+        source="hardware"
+    )
+
+    # Save water history only for valid physical measurements.
+    if reading.distance_cm is not None:
+
+        database.save_water_reading(
+            result["tank"],
+            timestamp=timestamp,
+            source="hardware"
+        )
+
+    return {
+        "status": "success",
+        "message": "Hardware reading received",
+        "room": result["room"],
+        "tank": result["tank"]
     }
 
 
@@ -86,18 +162,27 @@ def tick():
 @app.post("/api/rooms/{room_id}")
 def update_room(room_id: str, controls: RoomControls):
 
-    updated = simulator.set_room(
-        room_id,
-        controls.model_dump(exclude_unset=True)
-    )
+    try:
+
+        updated = simulator.set_room(
+            room_id,
+            controls.model_dump(exclude_unset=True)
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
 
     if updated is None:
+
         raise HTTPException(
             status_code=404,
             detail="Room not found"
         )
 
-    # Save classroom changes without duplicating water readings.
     record_snapshot(record_water=False)
 
     return {
@@ -112,7 +197,16 @@ def update_room(room_id: str, controls: RoomControls):
 @app.post("/api/tank")
 def update_tank(controls: TankControls):
 
-    tank = simulator.set_tank(controls.percent)
+    try:
+
+        tank = simulator.set_tank(controls.percent)
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
 
     record_snapshot(record_water=True)
 
@@ -131,9 +225,11 @@ def update_water_mode(payload: dict):
     mode = payload.get("mode")
 
     try:
+
         tank = simulator.set_water_mode(mode)
 
     except ValueError as error:
+
         raise HTTPException(
             status_code=400,
             detail=str(error)
@@ -191,6 +287,7 @@ def ai_insights():
 
 @app.get("/")
 def home():
+
     return FileResponse(
         BASE / "frontend" / "index.html"
     )

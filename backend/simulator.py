@@ -1,5 +1,6 @@
 
 import random
+import time
 from datetime import datetime
 
 
@@ -23,6 +24,23 @@ LIGHT_THRESHOLD_LUX = 300
 
 last_water_change = 0.0
 
+# Hardware connection state
+HARDWARE_ENABLED = True
+HARDWARE_TIMEOUT_SECONDS = 15
+
+C1_SOURCE = "simulation"
+WATER_SOURCE = "simulation"
+
+# Separate timers for classroom and water hardware.
+last_c1_hardware_reading_time = None
+last_water_hardware_reading_time = None
+
+# Store raw Arduino LDR reading separately.
+C1_LDR_RAW = None
+
+# Physical sensor values
+HARDWARE_WATER_DISTANCE = None
+
 
 # ==========================================================
 # CLASSROOM CONFIGURATION
@@ -36,7 +54,8 @@ ROOMS = [
         "occupied": 1,
         "lux": 180,
         "lights_on": 1,
-        "load_w": 400
+        "load_w": 400,
+        "source": "simulation"
     },
     {
         "id": "C2",
@@ -45,7 +64,8 @@ ROOMS = [
         "occupied": 0,
         "lux": 350,
         "lights_on": 0,
-        "load_w": 400
+        "load_w": 400,
+        "source": "simulation"
     },
     {
         "id": "C3",
@@ -54,7 +74,8 @@ ROOMS = [
         "occupied": 1,
         "lux": 220,
         "lights_on": 1,
-        "load_w": 400
+        "load_w": 400,
+        "source": "simulation"
     },
     {
         "id": "L1",
@@ -63,7 +84,8 @@ ROOMS = [
         "occupied": 1,
         "lux": 150,
         "lights_on": 1,
-        "load_w": 600
+        "load_w": 600,
+        "source": "simulation"
     },
     {
         "id": "L2",
@@ -72,7 +94,8 @@ ROOMS = [
         "occupied": 0,
         "lux": 400,
         "lights_on": 0,
-        "load_w": 600
+        "load_w": 600,
+        "source": "simulation"
     }
 ]
 
@@ -82,6 +105,54 @@ ROOMS = [
 # ==========================================================
 
 tank_percent = 68.0
+
+
+# ==========================================================
+# HARDWARE TIMEOUT CHECK
+# ==========================================================
+
+def check_hardware_timeout():
+
+    global C1_SOURCE
+    global WATER_SOURCE
+    global C1_LDR_RAW
+    global HARDWARE_WATER_DISTANCE
+    global last_water_change
+
+    current_time = time.monotonic()
+
+    # Check classroom hardware connection.
+    if (
+        C1_SOURCE == "hardware"
+        and last_c1_hardware_reading_time is not None
+        and current_time - last_c1_hardware_reading_time
+        >= HARDWARE_TIMEOUT_SECONDS
+    ):
+
+        C1_SOURCE = "simulation"
+        C1_LDR_RAW = None
+
+        c1 = next(
+            room for room in ROOMS
+            if room["id"] == "C1"
+        )
+
+        c1["source"] = "simulation"
+
+    # Check water hardware connection independently.
+    if (
+        WATER_SOURCE == "hardware"
+        and last_water_hardware_reading_time is not None
+        and current_time - last_water_hardware_reading_time
+        >= HARDWARE_TIMEOUT_SECONDS
+    ):
+
+        WATER_SOURCE = "simulation"
+        HARDWARE_WATER_DISTANCE = None
+
+        # Prevent an old hardware change from creating
+        # a stale sudden-drop alert after fallback.
+        last_water_change = 0.0
 
 
 # ==========================================================
@@ -110,6 +181,94 @@ def update_all_lighting():
 
     for room in ROOMS:
         apply_lighting_rule(room)
+
+
+# ==========================================================
+# HARDWARE SENSOR UPDATE
+# ==========================================================
+
+def update_hardware_reading(
+    motion,
+    ldr_raw,
+    distance_cm=None
+):
+
+    global C1_SOURCE
+    global C1_LDR_RAW
+    global WATER_SOURCE
+    global HARDWARE_WATER_DISTANCE
+    global tank_percent
+    global last_water_change
+    global last_c1_hardware_reading_time
+    global last_water_hardware_reading_time
+
+    # Validate raw LDR reading.
+    ldr_raw = int(ldr_raw)
+
+    if not 0 <= ldr_raw <= 1023:
+        raise ValueError(
+            "LDR reading must be between 0 and 1023."
+        )
+
+    # Validate water distance before changing state.
+    if distance_cm is not None:
+
+        distance_cm = float(distance_cm)
+
+        if not 0 <= distance_cm <= TANK_HEIGHT_CM:
+            raise ValueError(
+                "Ultrasonic distance is outside the tank measurement range."
+            )
+
+    # Update physical classroom C1.
+    c1 = next(
+        room for room in ROOMS
+        if room["id"] == "C1"
+    )
+
+    c1["occupied"] = int(bool(motion))
+
+    C1_LDR_RAW = ldr_raw
+
+    # Do not pretend raw ADC values are calibrated lux.
+    # Retain the existing lux value until calibration.
+
+    c1["source"] = "hardware"
+    C1_SOURCE = "hardware"
+
+    # Refresh classroom hardware timer.
+    last_c1_hardware_reading_time = time.monotonic()
+
+    apply_lighting_rule(c1)
+
+    # Update physical tank only when a valid measurement arrives.
+    if distance_cm is not None:
+
+        old_level = tank_percent
+
+        HARDWARE_WATER_DISTANCE = distance_cm
+
+        depth_cm = TANK_HEIGHT_CM - HARDWARE_WATER_DISTANCE
+
+        tank_percent = max(
+            0,
+            min(
+                100,
+                (depth_cm / TANK_HEIGHT_CM) * 100
+            )
+        )
+
+        last_water_change = tank_percent - old_level
+
+        WATER_SOURCE = "hardware"
+
+        # Refresh water hardware timer only for valid distance.
+        last_water_hardware_reading_time = time.monotonic()
+
+    return {
+        "room": c1,
+        "tank": get_tank()
+    }
 
 
 # ==========================================================
@@ -170,7 +329,11 @@ def get_tank():
 
     depth_cm = TANK_HEIGHT_CM * tank_percent / 100
 
-    distance_cm = TANK_HEIGHT_CM - depth_cm
+    distance_cm = (
+        HARDWARE_WATER_DISTANCE
+        if WATER_SOURCE == "hardware"
+        else TANK_HEIGHT_CM - depth_cm
+    )
 
     litres = TANK_CAPACITY_L * tank_percent / 100
 
@@ -179,9 +342,14 @@ def get_tank():
         "litres": round(litres),
         "capacity_litres": TANK_CAPACITY_L,
         "depth_cm": round(depth_cm, 1),
-        "distance_cm": round(distance_cm, 1),
+        "distance_cm": (
+            round(distance_cm, 1)
+            if distance_cm is not None
+            else None
+        ),
         "height_cm": TANK_HEIGHT_CM,
-        "mode": WATER_MODE
+        "mode": WATER_MODE,
+        "source": WATER_SOURCE
     }
 
 
@@ -191,7 +359,14 @@ def get_tank():
 
 def set_tank(percent):
 
-    global tank_percent, last_water_change
+    global tank_percent
+    global last_water_change
+    global WATER_SOURCE
+
+    if WATER_SOURCE == "hardware":
+        raise ValueError(
+            "Manual tank control is unavailable while hardware monitoring is active."
+        )
 
     old_level = tank_percent
 
@@ -243,6 +418,11 @@ def set_room(room_id, updates):
 
         if room["id"] == room_id:
 
+            if room_id == "C1" and C1_SOURCE == "hardware":
+                raise ValueError(
+                    "C1 is controlled by physical hardware."
+                )
+
             if "occupied" in updates:
 
                 room["occupied"] = int(
@@ -256,7 +436,6 @@ def set_room(room_id, updates):
                     min(1000, float(updates["lux"]))
                 )
 
-            # Apply automatic lighting immediately.
             apply_lighting_rule(room)
 
             return room
@@ -270,7 +449,12 @@ def set_room(room_id, updates):
 
 def update_water():
 
-    global tank_percent, last_water_change
+    global tank_percent
+    global last_water_change
+
+    # Never overwrite physical water measurements.
+    if WATER_SOURCE == "hardware":
+        return
 
     if WATER_MODE == "normal":
 
@@ -312,6 +496,10 @@ def update_rooms():
 
     for room in ROOMS:
 
+        # C1 is physically monitored.
+        if room["id"] == "C1" and C1_SOURCE == "hardware":
+            continue
+
         lux_change = random.uniform(-12, 12)
 
         room["lux"] = max(
@@ -319,7 +507,6 @@ def update_rooms():
             min(1000, room["lux"] + lux_change)
         )
 
-        # Recalculate lighting after sensor changes.
         apply_lighting_rule(room)
 
 
@@ -328,6 +515,9 @@ def update_rooms():
 # ==========================================================
 
 def tick():
+
+    # Check for disconnected hardware before simulation updates.
+    check_hardware_timeout()
 
     update_water()
 
@@ -342,6 +532,9 @@ def tick():
 
 def snapshot():
 
+    # Also check timeout when state is requested without a tick.
+    check_hardware_timeout()
+
     update_all_lighting()
 
     return {
@@ -351,13 +544,24 @@ def snapshot():
             timespec="seconds"
         ),
 
-        "simulation": True,
+        "simulation": (
+            C1_SOURCE != "hardware"
+            and WATER_SOURCE != "hardware"
+        ),
 
         "rooms": ROOMS,
 
         "tank": get_tank(),
 
         "alerts": get_water_alerts(),
+
+        "hardware": {
+            "enabled": HARDWARE_ENABLED,
+            "classroom_source": C1_SOURCE,
+            "water_source": WATER_SOURCE,
+            "ldr_raw": C1_LDR_RAW,
+            "timeout_seconds": HARDWARE_TIMEOUT_SECONDS
+        },
 
         "settings": {
             "tank_capacity_litres": TANK_CAPACITY_L,
@@ -369,4 +573,5 @@ def snapshot():
             "high_water_threshold": HIGH_WATER_THRESHOLD
         }
     }
+
 
