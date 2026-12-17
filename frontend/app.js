@@ -1,4 +1,5 @@
 
+
 let currentState = null;
 let selectedRoom = "C1";
 let predictionChart = null;
@@ -273,42 +274,98 @@ function renderRoomOverview(rooms) {
 
 
 // ==========================================================
-// LIGHTING RECOMMENDATION LOGIC
+// CLASSROOM STATUS AND LIGHTING DECISION
+// ==========================================================
+
+function getRoomDisplay(sample) {
+  const occupied = Boolean(sample.predicted_occupied);
+  const lux = Number(sample.lux);
+
+  // High ambient light + occupied:
+  // The room remains OCCUPIED, but lights should be OFF.
+
+  if (lux >= 300 && occupied) {
+    return {
+      cls: "occupied",
+      label: "OCCUPIED",
+      lightingStatus: "HIGH LUX",
+      recommendation: "TURN OFF",
+      wasted: false
+    };
+  }
+
+  // High ambient light + empty:
+  // Show HIGH LUX in blue and recommend lights OFF.
+
+  if (lux >= 300 && !occupied) {
+    return {
+      cls: "high-lux",
+      label: "HIGH LUX",
+      lightingStatus: "HIGH LUX",
+      recommendation: "TURN OFF",
+      wasted: false
+    };
+  }
+
+  // Low ambient light + occupied:
+  // Show LOW LUX in amber and recommend lights ON.
+
+  if (lux < 300 && occupied) {
+    return {
+      cls: "low-lux",
+      label: "LOW LUX",
+      lightingStatus: "LOW LUX",
+      recommendation: "TURN ON",
+      wasted: false
+    };
+  }
+
+  // Low ambient light + empty:
+  // Show EMPTY in red. No need to turn lights ON.
+
+  return {
+    cls: "empty",
+    label: "EMPTY",
+    lightingStatus: "LOW LUX",
+    recommendation: "NONE",
+    wasted: false
+  };
+}
+
+
+// ==========================================================
+// LIGHTING DECISION FOR ROOM SIMULATION PREVIEW
 // ==========================================================
 
 function getLightingDecision(occupied, lux) {
-  if (!occupied && lux < 300) {
+  if (lux >= 300) {
     return {
       recommended: false,
-      label: "EMPTY",
+      label: occupied ? "OCCUPIED" : "HIGH LUX",
+      recommendation: "TURN OFF",
       description:
-        "No occupancy detected. No lighting recommendation is needed."
+        occupied
+          ? "The room is occupied and ambient light is sufficient. Turning lights OFF is recommended."
+          : "The room is empty and ambient light is high. Turning lights OFF is recommended."
     };
   }
 
-  if (!occupied && lux >= 300) {
-    return {
-      recommended: false,
-      label: "HIGH LUX",
-      description:
-        "High ambient light detected. Turning lights OFF is recommended."
-    };
-  }
-
-  if (lux < 300) {
+  if (occupied) {
     return {
       recommended: true,
       label: "LOW LUX",
+      recommendation: "TURN ON",
       description:
-        "The room is occupied and ambient light is below 300 lux. Turning lights ON is recommended. Lights will not switch automatically."
+        "The room is occupied and ambient light is below 300 lux. Turning lights ON is recommended."
     };
   }
 
   return {
     recommended: false,
-    label: "HIGH LUX",
+    label: "EMPTY",
+    recommendation: "NONE",
     description:
-      "High ambient light detected. Turning lights OFF is recommended."
+      "The room is empty and ambient light is low. No lighting recommendation is needed."
   };
 }
 
@@ -356,7 +413,6 @@ function renderRoomControls(rooms) {
 
   const currentLux = Number(room.lux ?? 0);
   const actualLights = Boolean(room.lights_on);
-  const recommended = Boolean(room.recommended_lights_on);
 
   const decision = getLightingDecision(
     Boolean(room.occupied),
@@ -412,8 +468,8 @@ function renderRoomControls(rooms) {
       </div>
 
       <div class="room-detail-stat">
-        <span>AI lighting recommendation</span>
-        <b>${decision.label} · ${decision.recommended ? "TURN ON" : "TURN OFF / NONE"}</b>
+        <span>Lighting recommendation</span>
+        <b>${decision.label} · ${decision.recommendation}</b>
       </div>
     </div>
 
@@ -457,9 +513,7 @@ function renderRoomControls(rooms) {
             </div>
 
             <div id="room-preview" class="prediction-card">
-              <b>AI lighting recommendation:
-                ${decision.recommended ? "TURN ON" : decision.label === "HIGH LUX" ? "TURN OFF" : "NONE"}
-              </b>
+              <b>${decision.label} · ${decision.recommendation}</b>
               <p>${decision.description}</p>
               <p>Actual lights remain ${actualLights ? "ON" : "OFF"}.</p>
             </div>
@@ -483,16 +537,10 @@ function renderRoomControls(rooms) {
 
     const nextDecision = getLightingDecision(nextOccupied, nextLux);
 
-    const recommendation = nextDecision.recommended
-      ? "TURN ON"
-      : nextDecision.label === "HIGH LUX"
-        ? "TURN OFF"
-        : "NONE";
-
     $("room-lux-value").textContent = `${nextLux} lux`;
 
     $("room-preview").innerHTML = `
-      <b>AI lighting recommendation: ${recommendation}</b>
+      <b>${nextDecision.label} · ${nextDecision.recommendation}</b>
       <p>${nextDecision.description}</p>
       <p>Actual lights remain ${actualLights ? "ON" : "OFF"}.</p>
     `;
@@ -552,21 +600,6 @@ function renderWater(tank) {
 
   const hardwareConnected = tank.source === "hardware";
   const sourceLabel = getSourceLabel(tank.source);
-
-  const overviewSource = $("overview-water-source");
-  const waterPageSource = $("water-page-source");
-
-  if (overviewSource) {
-    overviewSource.textContent = hardwareConnected
-      ? "LIVE"
-      : "SIMULATED";
-  }
-
-  if (waterPageSource) {
-    waterPageSource.textContent = hardwareConnected
-      ? "LIVE HARDWARE"
-      : "SIMULATED";
-  }
 
   ["tank-water", "big-water"].forEach(id => {
     if ($(id)) {
@@ -704,23 +737,6 @@ if ($("water-mode")) {
 
 
 // ==========================================================
-// CLASSROOM OCCUPANCY AND LIGHTING DISPLAY
-// ==========================================================
-
-function getRoomDisplay(sample) {
-  const occupied = Boolean(sample.predicted_occupied);
-
-  return {
-    cls: occupied ? "normal" : "flagged",
-    label: occupied ? "OCCUPIED" : "EMPTY",
-    lightingStatus: sample.lighting_status || "WAITING",
-    recommendation: sample.lighting_recommendation || "NONE",
-    wasted: false
-  };
-}
-
-
-// ==========================================================
 // CLASSROOM OCCUPANCY CIRCLES
 // ==========================================================
 
@@ -728,6 +744,7 @@ function renderAnomalyCircles(samples) {
   const box = $("anomaly-circles");
   if (!box) return;
 
+  // Always render all five monitored spaces in this order.
   const roomIds = ["C1", "C2", "C3", "L1", "L2"];
   const results = Array.isArray(samples) ? samples : [];
 
@@ -736,6 +753,7 @@ function renderAnomalyCircles(samples) {
       (item.room || item.room_id) === id
     );
 
+    // Missing or unavailable ML result.
     if (
       !sample ||
       sample.status === "waiting" ||
@@ -744,30 +762,30 @@ function renderAnomalyCircles(samples) {
       return `
         <div class="circle-item">
           <div class="anomaly-circle waiting">
-            <span>${id}</span>
+            <span>WAITING</span>
           </div>
-          <small class="waiting">WAITING</small>
+          <small class="room-id">${id}</small>
         </div>
       `;
     }
 
     const display = getRoomDisplay(sample);
-    const cls = display.cls;
-    const label = display.label;
 
     const tip =
-      `${id}: ${label} · ` +
-      `${display.lightingStatus} · ` +
+      `${id}: ${display.label} · ` +
       `${fmt(sample.lux, 0)} lux · ` +
-      `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
-      `Recommendation ${display.recommendation}`;
+      `Recommendation: ${display.recommendation}`;
 
     return `
       <div class="circle-item">
-        <div class="anomaly-circle ${cls}" title="${tip}">
-          <span>${id}</span>
+        <div
+          class="anomaly-circle ${display.cls}"
+          title="${tip}"
+        >
+          <span>${display.label}</span>
         </div>
-        <small class="${cls}">${label}</small>
+
+        <small class="room-id">${id}</small>
       </div>
     `;
   }).join("");
@@ -800,10 +818,8 @@ function renderML(ai) {
     sample.status === "error"
   ).length;
 
-  const card = $("anomaly-card");
-
-  if (card) {
-    card.innerHTML = `
+  if ($("anomaly-card")) {
+    $("anomaly-card").innerHTML = `
       <div class="ai-symbol">⌁</div>
       <b>${
         waitingCount > 0
@@ -886,7 +902,7 @@ function renderML(ai) {
 
 
 // ==========================================================
-// CLASSROOM OCCUPANCY AND LIGHTING RECOMMENDATIONS
+// CLASSROOM ML LIST
 // ==========================================================
 
 function renderAnomalyList(rooms, flaggedRooms, samples) {
@@ -925,20 +941,21 @@ function renderAnomalyList(rooms, flaggedRooms, samples) {
 
     const display = waiting ? null : getRoomDisplay(sample);
 
-    const status = waiting
-      ? "WAITING"
-      : display.label;
+    const status = waiting ? "WAITING" : display.label;
 
     const statusColor = waiting
-      ? "#d5b477"
+      ? "#999999"
       : display.label === "OCCUPIED"
-        ? "#65b88a"
-        : "#e16f70";
+        ? "#83bd91"
+        : display.label === "LOW LUX"
+          ? "#d5b477"
+          : display.label === "HIGH LUX"
+            ? "#4b9bd4"
+            : "#e16f70";
 
     const explanation = waiting
       ? sample.message || "Room data unavailable."
-      : `${display.lightingStatus} · ` +
-        `${fmt(sample.lux, 0)} lux · ` +
+      : `${fmt(sample.lux, 0)} lux · ` +
         `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
         `Lighting recommendation: ${display.recommendation}`;
 
@@ -1233,16 +1250,23 @@ function renderEventHistory(events, samples) {
 
     const display = waiting ? null : getRoomDisplay(sample);
 
-    const status = waiting
-      ? "WAITING"
-      : display.label;
+    const status = waiting ? "WAITING" : display.label;
 
     const description = waiting
       ? sample.message || "Prediction unavailable."
-      : `${display.lightingStatus} · ` +
-        `${fmt(sample.lux, 0)} lux · ` +
+      : `${fmt(sample.lux, 0)} lux · ` +
         `Confidence ${fmt(sample.occupancy_confidence, 1)}% · ` +
         `Lighting recommendation: ${display.recommendation}`;
+
+    const statusClass = waiting
+      ? "warning"
+      : display.label === "OCCUPIED"
+        ? "good"
+        : display.label === "LOW LUX"
+          ? "warning"
+          : display.label === "HIGH LUX"
+            ? "info"
+            : "danger";
 
     return `
       <div class="event-row">
@@ -1251,9 +1275,7 @@ function renderEventHistory(events, samples) {
           <small>${description}</small>
         </div>
 
-        <span class="status ${
-          waiting ? "warning" : display.label === "OCCUPIED" ? "good" : "danger"
-        }">
+        <span class="status ${statusClass}">
           ${status}
         </span>
       </div>
@@ -1398,7 +1420,5 @@ async function refresh(tick = false) {
 refresh(false);
 
 setInterval(() => refresh(true), 5000);
-
-
 
 
