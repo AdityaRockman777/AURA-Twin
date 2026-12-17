@@ -53,7 +53,7 @@ ROOMS = [
         "type": "Classroom",
         "occupied": 1,
         "lux": 180,
-        "lights_on": 1,
+        "lights_on": 0,
         "load_w": 400,
         "source": "simulation"
     },
@@ -73,7 +73,7 @@ ROOMS = [
         "type": "Classroom",
         "occupied": 1,
         "lux": 220,
-        "lights_on": 1,
+        "lights_on": 0,
         "load_w": 400,
         "source": "simulation"
     },
@@ -83,7 +83,7 @@ ROOMS = [
         "type": "Laboratory",
         "occupied": 1,
         "lux": 150,
-        "lights_on": 1,
+        "lights_on": 0,
         "load_w": 600,
         "source": "simulation"
     },
@@ -156,25 +156,40 @@ def check_hardware_timeout():
 
 
 # ==========================================================
-# AUTOMATIC CLASSROOM LIGHTING
+# CLASSROOM LIGHTING RECOMMENDATION
 # ==========================================================
 
 def apply_lighting_rule(room):
 
+    # This function ONLY calculates a recommendation.
+    # It never changes the actual lights_on value.
+
     if not room["occupied"]:
 
-        room["lights_on"] = 0
-        room["lighting_reason"] = "Room is unoccupied"
+        room["recommended_lights_on"] = 0
+
+        room["lighting_reason"] = (
+            "Room is unoccupied. "
+            "Lights are not required."
+        )
 
     elif room["lux"] < LIGHT_THRESHOLD_LUX:
 
-        room["lights_on"] = 1
-        room["lighting_reason"] = "Occupied and insufficient daylight"
+        room["recommended_lights_on"] = 1
+
+        room["lighting_reason"] = (
+            "Occupied and insufficient daylight. "
+            "Turning lights ON is recommended."
+        )
 
     else:
 
-        room["lights_on"] = 0
-        room["lighting_reason"] = "Sufficient daylight available"
+        room["recommended_lights_on"] = 0
+
+        room["lighting_reason"] = (
+            "Sufficient daylight available. "
+            "Lights are not required."
+        )
 
 
 def update_all_lighting():
@@ -239,6 +254,7 @@ def update_hardware_reading(
     # Refresh classroom hardware timer.
     last_c1_hardware_reading_time = time.monotonic()
 
+    # Calculate recommendation only.
     apply_lighting_rule(c1)
 
     # Update physical tank only when a valid measurement arrives.
@@ -436,6 +452,7 @@ def set_room(room_id, updates):
                     min(1000, float(updates["lux"]))
                 )
 
+            # Refresh recommendation without switching lights.
             apply_lighting_rule(room)
 
             return room
@@ -507,6 +524,7 @@ def update_rooms():
             min(1000, room["lux"] + lux_change)
         )
 
+        # Update recommendation only.
         apply_lighting_rule(room)
 
 

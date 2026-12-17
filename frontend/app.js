@@ -241,6 +241,7 @@ function renderRoomOverview(rooms) {
   container.innerHTML = rooms.map(room => {
     const occupied = Boolean(room.occupied);
     const lights = Boolean(room.lights_on);
+    const recommended = Boolean(room.recommended_lights_on);
     const hardware = room.source === "hardware";
 
     const hardwareData = currentState?.hardware || {};
@@ -256,7 +257,8 @@ function renderRoomOverview(rooms) {
           <span class="room-sub">
             ${occupied ? "Occupied" : "Unoccupied"}
             · ${sensorText}
-            · Lights ${lights ? "ON" : "OFF"}
+            · Actual lights ${lights ? "ON" : "OFF"}
+            · AI recommends ${recommended ? "ON" : "OFF"}
             · ${getSourceLabel(room.source)}
           </span>
         </div>
@@ -267,6 +269,38 @@ function renderRoomOverview(rooms) {
       </div>
     `;
   }).join("");
+}
+
+
+// ==========================================================
+// LIGHTING RECOMMENDATION LOGIC
+// ==========================================================
+
+function getLightingDecision(occupied, lux) {
+  if (!occupied) {
+    return {
+      recommended: false,
+      label: "Unoccupied",
+      description:
+        "No occupancy detected. Keeping lights OFF is recommended."
+    };
+  }
+
+  if (lux < 300) {
+    return {
+      recommended: true,
+      label: "Low light",
+      description:
+        "The room is occupied and ambient light is below 300 lux. Turning lights ON is recommended. Lights will not switch automatically."
+    };
+  }
+
+  return {
+    recommended: false,
+    label: "Sufficient light",
+    description:
+      "The room is occupied, but ambient light is at least 300 lux. Keeping lights OFF is recommended."
+  };
 }
 
 
@@ -312,6 +346,8 @@ function renderRoomControls(rooms) {
   const hardwareData = currentState?.hardware || {};
 
   const currentLux = Number(room.lux ?? 0);
+  const actualLights = Boolean(room.lights_on);
+  const recommended = Boolean(room.recommended_lights_on);
 
   const decision = getLightingDecision(
     Boolean(room.occupied),
@@ -362,13 +398,13 @@ function renderRoomControls(rooms) {
       ${sensorDisplay}
 
       <div class="room-detail-stat">
-        <span>Automatic lighting</span>
-        <b>${room.lights_on ? "ON" : "OFF"}</b>
+        <span>Actual light state</span>
+        <b>${actualLights ? "ON" : "OFF"}</b>
       </div>
 
       <div class="room-detail-stat">
-        <span>Lighting rule</span>
-        <b>${decision.label}</b>
+        <span>AI lighting recommendation</span>
+        <b>${recommended ? "TURN ON" : "KEEP OFF"}</b>
       </div>
     </div>
 
@@ -412,8 +448,11 @@ function renderRoomControls(rooms) {
             </div>
 
             <div id="room-preview" class="prediction-card">
-              <b>Automatic lighting preview</b>
+              <b>AI lighting recommendation:
+                ${decision.recommended ? "TURN ON" : "KEEP OFF"}
+              </b>
               <p>${decision.description}</p>
+              <p>Actual lights remain ${actualLights ? "ON" : "OFF"}.</p>
             </div>
 
             <button class="primary-button" id="apply-room">
@@ -438,10 +477,11 @@ function renderRoomControls(rooms) {
     $("room-lux-value").textContent = `${nextLux} lux`;
 
     $("room-preview").innerHTML = `
-      <b>Automatic lighting preview:
-        ${nextDecision.lightsOn ? "ON" : "OFF"}
+      <b>AI lighting recommendation:
+        ${nextDecision.recommended ? "TURN ON" : "KEEP OFF"}
       </b>
       <p>${nextDecision.description}</p>
+      <p>Actual lights remain ${actualLights ? "ON" : "OFF"}.</p>
     `;
   }
 
@@ -465,33 +505,6 @@ function renderRoomControls(rooms) {
       showToast(error.message);
     }
   });
-}
-
-function getLightingDecision(occupied, lux) {
-  if (!occupied) {
-    return {
-      lightsOn: false,
-      label: "Unoccupied",
-      description:
-        "No occupancy detected. Lights remain OFF to avoid unnecessary energy use."
-    };
-  }
-
-  if (lux < 300) {
-    return {
-      lightsOn: true,
-      label: "Low light",
-      description:
-        "The room is occupied and ambient light is below 300 lux. Lights automatically turn ON."
-    };
-  }
-
-  return {
-    lightsOn: false,
-    label: "Sufficient light",
-    description:
-      "The room is occupied, but ambient light is at least 300 lux. Lights remain OFF."
-  };
 }
 
 
@@ -527,7 +540,6 @@ function renderWater(tank) {
   const hardwareConnected = tank.source === "hardware";
   const sourceLabel = getSourceLabel(tank.source);
 
-  // Update hardware/simulation indicators.
   const overviewSource = $("overview-water-source");
   const waterPageSource = $("water-page-source");
 
@@ -586,7 +598,6 @@ function renderWater(tank) {
     $("water-volume-calc").textContent = `${fmt(litres, 0)} L`;
   }
 
-  // Prevent manual simulation changes while physical hardware is active.
   if ($("tank-slider")) {
     $("tank-slider").disabled = hardwareConnected;
 
@@ -1375,5 +1386,6 @@ async function refresh(tick = false) {
 refresh(false);
 
 setInterval(() => refresh(true), 5000);
+
 
 

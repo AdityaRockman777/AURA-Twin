@@ -93,7 +93,7 @@ def energy_summary(rooms, tariff=TARIFF, hours=OPERATING_HOURS):
 
 
 # ==========================================================
-# 2. CLASSROOM ML: OCCUPANCY + LIGHTING
+# 2. CLASSROOM ML: OCCUPANCY
 # ==========================================================
 
 def get_classroom_features(pir, lux):
@@ -125,12 +125,10 @@ def generate_classroom_training_data(
 
         if actual_occupied:
 
-            # PIR usually detects movement in occupied rooms.
             pir = int(
                 rng.random() < 0.92
             )
 
-            # Occupied rooms can have varying light levels.
             lux = (
                 rng.uniform(80, 450)
                 if rng.random() < 0.70
@@ -139,12 +137,10 @@ def generate_classroom_training_data(
 
         else:
 
-            # Occasional false PIR detections.
             pir = int(
                 rng.random() < 0.04
             )
 
-            # Empty rooms can also have varying daylight.
             lux = (
                 rng.uniform(10, 250)
                 if rng.random() < 0.20
@@ -182,6 +178,60 @@ def train_classroom_model():
 
 CLASSROOM_MODEL = train_classroom_model()
 
+
+# ==========================================================
+# CLASSROOM LIGHTING RECOMMENDATION
+# ==========================================================
+
+def get_lighting_recommendation(predicted_occupied, lux):
+
+    # HIGH LUX: Occupancy does not matter.
+    # Recommend turning lights OFF.
+
+    if lux >= LUX_THRESHOLD:
+
+        return {
+            "recommended_lights_on": False,
+            "lighting_recommendation": "TURN OFF",
+            "lighting_status": "HIGH LUX",
+            "lighting_reason": (
+                "High ambient light detected. "
+                "Turning lights OFF is recommended."
+            )
+        }
+
+    # LOW LUX + OCCUPIED:
+    # Recommend turning lights ON.
+
+    if predicted_occupied:
+
+        return {
+            "recommended_lights_on": True,
+            "lighting_recommendation": "TURN ON",
+            "lighting_status": "LOW LUX",
+            "lighting_reason": (
+                "Low ambient light and occupancy detected. "
+                "Turning lights ON is recommended."
+            )
+        }
+
+    # LOW LUX + EMPTY:
+    # Display EMPTY. No lighting recommendation.
+
+    return {
+        "recommended_lights_on": False,
+        "lighting_recommendation": "NONE",
+        "lighting_status": "EMPTY",
+        "lighting_reason": (
+            "No occupancy detected. "
+            "Room is empty."
+        )
+    }
+
+
+# ==========================================================
+# CLASSROOM OCCUPANCY PREDICTION
+# ==========================================================
 
 def predict_classroom_occupancy(readings):
 
@@ -246,22 +296,10 @@ def predict_classroom_occupancy(readings):
 
             predicted_occupied = prediction == 1
 
-            recommended_lights = (
-                predicted_occupied
-                and lux < LUX_THRESHOLD
+            lighting = get_lighting_recommendation(
+                predicted_occupied,
+                lux
             )
-
-            if not predicted_occupied:
-
-                reason = "Room predicted empty."
-
-            elif lux < LUX_THRESHOLD:
-
-                reason = "Room occupied and ambient light is low."
-
-            else:
-
-                reason = "Room occupied but ambient light is sufficient."
 
             results.append({
 
@@ -286,21 +324,29 @@ def predict_classroom_occupancy(readings):
                     confidence, 2
                 ),
 
-                "recommended_lights_on": bool(
-                    recommended_lights
+                # Lighting recommendation
+                "recommended_lights_on": (
+                    lighting["recommended_lights_on"]
                 ),
 
                 "lighting_recommendation": (
-                    "ON"
-                    if recommended_lights
-                    else "OFF"
+                    lighting["lighting_recommendation"]
                 ),
 
+                "lighting_status": (
+                    lighting["lighting_status"]
+                ),
+
+                "lighting_reason": (
+                    lighting["lighting_reason"]
+                ),
+
+                # Actual light state is read-only.
                 "actual_lights_on": bool(
                     reading.get("lights_on", False)
                 ),
 
-                "reason": reason
+                "reason": lighting["lighting_reason"]
 
             })
 
@@ -323,13 +369,19 @@ def predict_classroom_occupancy(readings):
         if room.get("predicted_occupied") is True
     )
 
+    empty_count = sum(
+        1
+        for room in results
+        if room.get("predicted_occupied") is False
+    )
+
     return {
 
         "status": "ready",
 
         "occupied_count": occupied_count,
 
-        "empty_count": len(ROOM_IDS) - occupied_count,
+        "empty_count": empty_count,
 
         "samples": results
 
@@ -709,7 +761,6 @@ def predict_tank_level(
             "message": "Collecting at least 3 water-level readings."
         }
 
-    # Random Forest prediction.
     older = history[-3]
     previous = history[-2]
     latest = history[-1]
@@ -730,7 +781,6 @@ def predict_tank_level(
         np.clip(rf_prediction, 0, 100)
     )
 
-    # Linear regression trend prediction.
     (
         trend_prediction,
         average_change,
@@ -780,7 +830,6 @@ def predict_tank_level(
         np.clip(trend_prediction, 0, 100)
     )
 
-    # Compare RF and trend forecasts.
     forecast_gap = abs(
         rf_prediction - trend_prediction
     )
@@ -789,7 +838,6 @@ def predict_tank_level(
         forecast_gap > DISPARITY_THRESHOLD
     )
 
-    # Check both actual and predicted water levels.
     water_risk = calculate_water_risk(
         current,
         change_per_minute,
